@@ -129,6 +129,13 @@ def parser():
     n.add_argument("--kind", choices=["functional", "sculpture"], default="functional")
     n.add_argument("--brief", default="")
     n.add_argument("--summary", default="")
+    ing = sub.add_parser("ingest-model", help="Import STEP/STL/3MF and build previews; never prints")
+    ing.add_argument("project")
+    ing.add_argument("--revision", required=True)
+    ing.add_argument("--source", required=True)
+    ing.add_argument("--note", default="")
+    archive = sub.add_parser("archive-models", help="Archive original downloads by SHA-256; never deletes or prints")
+    archive.add_argument("--source", required=True)
     c = sub.add_parser("context")
     c.add_argument("project", nargs="?")
     b = sub.add_parser("build")
@@ -146,6 +153,8 @@ def parser():
     ip.add_argument("path")
     v = sub.add_parser("preview")
     v.add_argument("project")
+    v.add_argument("--repair", action="store_true", help="Explicitly restore missing display assets; never changes the frozen build manifest")
+    v.add_argument("--revision")
     s = sub.add_parser("slice")
     s.add_argument("project")
     s.add_argument("--machine", required=True)
@@ -179,8 +188,11 @@ def parser():
     so = sub.add_parser('studio-copy', help='Prepare an unapproved official-app package with identical G-code; never sends')
     so.add_argument('project')
     so.add_argument('job')
-    bridge = sub.add_parser('studio-bridge', help='Build or inspect the official Studio helper')
-    bridge.add_argument('action', choices=['build', 'capability', 'permissions', 'windows', 'inspect', 'recover', 'open-panel', 'open-file'])
+    bridge = sub.add_parser('studio-bridge', help='Diagnose or use the official Studio helper; sending requires --execute')
+    bridge.add_argument('action', choices=['build', 'capability', 'permissions', 'windows', 'inspect', 'recover', 'open-panel', 'open-file', 'diagnose', 'send'])
+    bridge.add_argument('--project', help='Exact PrintLab project for diagnosis or approved send')
+    bridge.add_argument('--job', help='Exact PrintLab job for diagnosis or approved send')
+    bridge.add_argument('--execute', action='store_true', help='Send once using existing approval; only valid with send')
     bridge.add_argument('--studio-pid', type=int, help='Exact running Studio process ID from windows')
     bridge.add_argument('--window-title', help='Exact window title from windows; never a fuzzy match')
     bridge.add_argument('--file', help='Explicit sliced .gcode.3mf to open in a separate Studio instance')
@@ -339,6 +351,12 @@ def main(argv=None):
                                           a.steps, a.resolution, a.seed, a.quantize)
         elif a.command == "new":
             result = core.new_project(a.name, a.kind, a.brief, a.summary)
+        elif a.command == "ingest-model":
+            from . import ingest
+            result = ingest.ingest(a.project, a.revision, a.source, a.note)
+        elif a.command == "archive-models":
+            from . import model_archive
+            result = model_archive.archive(a.source)
         elif a.command == "context":
             result = core.context(a.project)
         elif a.command == "build":
@@ -351,6 +369,11 @@ def main(argv=None):
             result = project3mf.inspect(Path(a.path))
         elif a.command == "preview":
             p = core.project_path(a.project)
+            if a.repair:
+                from . import ingest
+                revision = a.revision or core.read_json(p / "project.json").get("current_revision")
+                with core.project_write_lock(p):
+                    ingest.ensure_preview(p, revision)
             result = core.summary(p)
             result["studio_url"] = core.config().get("studio_url", "http://127.0.0.1:8018") + "/?project=" + a.project
         elif a.command == "slice":
@@ -378,7 +401,17 @@ def main(argv=None):
             result = official.prepare(a.project,a.job)
         elif a.command == 'studio-bridge':
             from . import studio_bridge
-            if a.action == 'build':
+            if a.execute and a.action != 'send':
+                raise core.WorkflowError('--execute 仅适用于 studio-bridge send')
+            if a.action in {'diagnose', 'send', 'capability'} and bool(a.project) != bool(a.job):
+                raise core.WorkflowError('请同时提供 --project 与 --job')
+            if a.action == 'send' and not (a.project and a.job):
+                raise core.WorkflowError('send 必须提供 --project 与 --job')
+            if a.action == 'diagnose':
+                result = studio_bridge.diagnose(a.project, a.job)
+            elif a.action == 'send':
+                result = studio_bridge.send_approved(a.project, a.job, execute=a.execute)
+            elif a.action == 'build':
                 result = {'app_path': str(studio_bridge.build_helper()), 'printed': False}
             elif a.action == 'permissions':
                 result = studio_bridge.setup_permissions()
@@ -393,7 +426,7 @@ def main(argv=None):
                     raise core.WorkflowError('open-file requires --file and --sha256')
                 result = studio_bridge.open_preview_file(a.file, a.sha256)
             else:
-                result = studio_bridge.capability()
+                result = studio_bridge.capability(a.project, a.job) if a.project else studio_bridge.capability()
         elif a.command == "reconcile":
             with core.lock("printer"):
                 result = bambuddy.reconcile(a.project, a.job)

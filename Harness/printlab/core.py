@@ -519,6 +519,8 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
     if manifest.get("verified") is not True or not manifest.get("checks") or any(v is not True for v in manifest["checks"].values()):
         raise WorkflowError("Slice requires a verified build with passing checks")
     validate_build_lineage(p, revision, manifest)
+    from . import ingest
+    ingest.require_preview(p, revision)
     input_inspection = None
     if preserve_layout and input_3mf is None:
         raise WorkflowError("Preserving layout requires a manifest-bound controlled 3MF")

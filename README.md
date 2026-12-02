@@ -116,3 +116,9 @@ Tests use temporary workspaces and synthetic devices. Read-only integration test
 PrintLab-authored source and documentation use **PolyForm Noncommercial 1.0.0**. Use, modification, and redistribution are permitted for the noncommercial purposes defined by that license. Redistribution must include the license terms and required attribution from `NOTICE.txt`. Commercial use requires separate authorization from AFangTeam.
 
 Original author is **AFangTeam / 阿方 (Eric)**. Independently installed third-party software retains its own license. [License](LICENSE.md) · [Required notices](NOTICE.txt) · [Project](https://github.com/AFangTeam/PrintLab)
+
+## Workflow updates in v0.6.0
+
+Choose a dimension-driven CAD track, an appearance-led design track, or an existing-model import track. Preserve original downloads with `archive-models`, import geometry with `ingest-model`, and keep actual model previews with the controlled revision. An optional function-first workflow validates shared interfaces before styling. Printer-independent lessons are included; personal preferences, inventory, print records and credentials stay local.
+
+Studio diagnosis and approved sending now share the workbench adapter. Existing independently installed X2D native adapters can also be used from the workbench; this does not install an adapter, change printer modes, or extend supported hardware. See [workflow and migration details](docs/WORKFLOW_SYNC.md).

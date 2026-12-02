@@ -284,6 +284,57 @@ def _job_supported(job):
     return reasons
 
 
+def diagnose(pid=None, jid=None):
+    """Offline route diagnosis: no helper launch, network, reservation or send.
+
+    Static compatibility is not permission or live device readiness.
+    """
+    if (pid is None) != (jid is None):
+        raise core.WorkflowError('请同时提供 --project 与 --job')
+    blockers = []
+    version = None
+    if sys.platform != 'darwin':
+        blockers.append('本机 Studio 自动发送助手仅支持 macOS')
+    else:
+        try:
+            with (Path(BUNDLE) / 'Contents/Info.plist').open('rb') as stream:
+                version = plistlib.load(stream).get('CFBundleShortVersionString')
+            if version != STUDIO_VERSION:
+                blockers.append(f'Studio 实际版本 {version}，发送助手仅适配 {STUDIO_VERSION}；需要重新验证界面适配器')
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            blockers.append('无法读取已安装的 Bambu Studio 版本')
+    if pid is not None:
+        jd = core.job_path(pid, jid)
+        job = core.read_json(jd / 'job.json')
+        if not job:
+            raise core.WorkflowError('未找到具体打印任务')
+        blockers.extend(_job_supported(job))
+        if (jd / 'HOLD-DO-NOT-PRINT.md').exists():
+            blockers.append('该任务保留暂缓打印标记')
+        if (jd / 'dispatch.json').exists() or (jd / 'studio-send-claimed.json').exists():
+            blockers.append('已有发送或占用记录，只能核对结果，不得再次发送')
+    return {'transport': 'bambu_studio_script', 'headless': False,
+            'requires_desktop': True, 'requires_agent_computer_use': False,
+            'installed_studio_version': version, 'supported_studio_version': STUDIO_VERSION,
+            'static_compatible': not blockers, 'live_readiness_checked': False,
+            'executed': False, 'command_sent': False, 'blockers': blockers,
+            'message': '；'.join(blockers) if blockers else '静态范围匹配；仍需核验助手权限、具体批准和实时设备材料'}
+
+
+def send_approved(pid, jid, *, execute=False):
+    """Agent entry to the same one-shot helper used by the workbench.
+
+    Default is offline diagnosis only. Execution never creates approval: dispatch
+    reuses official preflight, immutable artifact checks, reservation and locks.
+    """
+    diagnosis = diagnose(pid, jid)
+    if not execute:
+        return diagnosis
+    if diagnosis['blockers']:
+        raise BeforeSendError(diagnosis['message'])
+    return dispatch(pid, jid)
+
+
 def capability(pid=None, jid=None):
     """Read-only live capability, optionally constrained to an exact job."""
     if sys.platform != 'darwin':
