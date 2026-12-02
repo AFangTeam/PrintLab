@@ -53,3 +53,7 @@ The default README and core installation/agent guides are now in English. Chines
 The read-only `dispatch-plan` command assesses the route before recommending permissions. Queue startup checks the file, plate and materials; previously approved tasks do not automatically switch routes.
 
 A1 without AMS / using Ext still uses Studio fallback; this combination has no new automatic dispatch adapter. If Studio has already sliced the correct file, continue that print there without upgrading solely for troubleshooting. Upgrade when you want the newer route planning/window helper. Downloading a ZIP does not automatically upgrade an existing workspace.
+
+## v0.6.0: shared workflow synchronization
+
+See [workflow migration](WORKFLOW_SYNC.md). Preserve local preferences and equipment records; merge current route policy separately from historical observations. New builds/imports require hash-bound previews. Historical jobs keep their original approval fingerprints. Geometry import does not retain original author settings. External observed jobs need their original Bambuddy endpoint recorded before automatic archive reconciliation; do not infer it from a newly configured service.

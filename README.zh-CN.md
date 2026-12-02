@@ -116,3 +116,9 @@ PrintLab 原创源码和文档采用 **PolyForm Noncommercial 1.0.0**。允许�
 原作者为 **AFangTeam / 阿方（Eric）**，项目地址为 <https://github.com/AFangTeam/PrintLab>。许可全文见 [LICENSE.md](LICENSE.md)，署名要求见 [NOTICE.txt](NOTICE.txt)。独立安装的第三方软件遵循各自的许可。
 
 当前机型与验证边界见 [支持范围](docs/MACHINE_SUPPORT.md)，发送与接续故障见 [排障指南](docs/TROUBLESHOOTING.md)。
+
+## v0.6.0 流程更新
+
+按需求选择尺寸驱动 CAD、外观设计或现成模型导入三条流程。`archive-models` 保留并去重归档原件，`ingest-model` 导入几何并建立受控版本与真实预览；可选先验证功能接口再做外观。跨打印机适用的经验随项目发布，个人偏好、库存、打印记录与凭据留在本地。
+
+Studio 诊断与已批准发送共用工作台适配器。已独立安装的 X2D 原生适配器也可接入工作台；这不会安装适配器、切换设备模式或扩大硬件支持。详见[流程及迁移说明](docs/WORKFLOW_SYNC.md)。
