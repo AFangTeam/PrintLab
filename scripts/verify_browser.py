@@ -83,6 +83,10 @@ def main():
         workspace = Path(temporary).resolve()
         for name in ('Context', 'config', 'Templates'):
             shutil.copytree(ROOT / name, workspace / name)
+        for name in ('profile.md', 'taste.md', 'team.md', 'agent-policy.json'):
+            target = workspace / 'Context' / name
+            if not target.exists():
+                target.write_text((workspace / 'config' / (name + '.example')).read_text(encoding='utf-8'), encoding='utf-8')
         (workspace / 'Harness/studio').mkdir(parents=True)
         shutil.copytree(ROOT / 'Harness/studio/dist', workspace / 'Harness/studio/dist')
         shutil.copy2(ROOT / 'AGENTS.md', workspace / 'AGENTS.md')
@@ -166,9 +170,8 @@ def main():
                 page.screenshot(path=str(output / 'project-desktop.png'), full_page=True, animations='disabled')
                 verify_project_deletion(page, base, workspace, disposable, project, output)
                 page.goto(base + '/#/prepared')
-                if sys.platform == 'win32':
-                    page.get_by_role('heading', name='Windows 发送通道').wait_for()
-                    assert page.get_by_role('button', name='启用发送助手', exact=True).count() == 0
+                # An empty shelf has no Studio task and must not ask for desktop permissions.
+                assert page.get_by_role('button', name='启用发送助手', exact=True).count() == 0
                 page.screenshot(path=str(output / 'prepared-desktop.png'), full_page=True, animations='disabled')
                 page.set_viewport_size({'width': 390, 'height': 844})
                 page.goto(base + '/#/onboarding')
