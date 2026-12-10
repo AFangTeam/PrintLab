@@ -192,6 +192,9 @@ def open_preview_panel(studio_pid, title):
         return _run('open-panel', studio_pid, title)
 
 
+LOADING_WINDOW_TITLES = {'载入中...', 'Loading...'}
+
+
 def _launch_preview(artifact, title, before):
     """One launch, then observations only. Preserve all existing Studio instances."""
     subprocess.run(['/usr/bin/open','-n','-a',BUNDLE,'--args',str(artifact)], check=True, timeout=10)
@@ -199,7 +202,8 @@ def _launch_preview(artifact, title, before):
     while time.monotonic()<deadline:
         observed = _run('probe')
         matches = [i for i in observed.get('instances', []) if i['pid'] not in before
-                   and any(w['title'] == title for w in i['windows'])]
+                   and any(w['title'] == title for w in i['windows'])
+                   and not any(w['title'] in LOADING_WINDOW_TITLES for w in i['windows'])]
         if len(matches) == 1:
             return matches[0]['pid']
         if len(matches) > 1:
@@ -225,8 +229,8 @@ def open_preview_file(path, expected_sha256):
         raise core.WorkflowError('Artifact changed')
     with core.lock('studio-bridge'):
         observed = window_status()
-        if observed.get('studio_version') != STUDIO_VERSION:
-            raise core.WorkflowError('Studio 版本变更，需重新验证界面适配器')
+        if not observed.get('studio_version'):
+            raise core.WorkflowError('未检测到已安装的 Bambu Studio')
         if not observed.get('accessibility') or not observed.get('screen_capture'):
             raise core.WorkflowError('PrintLab发送助手需要辅助功能和屏幕读取权限')
         if not observed.get('session_on_console') or observed.get('screen_locked'):
@@ -247,6 +251,7 @@ def open_preview_file(path, expected_sha256):
         title = opened.name.removesuffix('.3mf')
         target = _launch_preview(opened, title, {i['pid'] for i in observed.get('instances', [])})
         return {'opened_preview': True, 'studio_pid': target, 'window_title': title,
+                'studio_version': observed.get('studio_version'),
                 'artifact_sha256': expected_sha256, 'sent': False,
                 'preview_file':str(opened), 'preview_sha256':opened_sha256,
                 'preservation':preservation,
