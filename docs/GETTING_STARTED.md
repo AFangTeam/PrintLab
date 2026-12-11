@@ -1,6 +1,14 @@
 # Using PrintLab
 
-## Give the repository to your agent
+## Start in the standalone macOS app
+
+Drag PrintLab from the disk image to Applications and launch it there. Pick English or Simplified Chinese in the toolbar. **Studio → Open Workspace Folder** reveals the files used by this app.
+
+Select **New Idea**, enter a project name and any measurements you have, then choose **Create project**. The new project opens with its ID and brief. You can work without a printer or a Codex login.
+
+Choose **Continue in Codex** in the project. **Sign in with ChatGPT** opens your browser for authorization. If you are already signed in, choose **Open Codex terminal**. Review the proposed text and choose **Insert prompt** once Codex is ready for input. Edit it as needed and press Return to send. Switching sections keeps the terminal open. **End session** closes it, and **Resume a session** opens the Codex session picker.
+
+## Install from the repository with an agent
 
 Use Codex or another agent on this computer with terminal and local file access, then send:
 
@@ -12,7 +20,7 @@ Reading the repository in a browser does not give an agent local installation ca
 
 ## Where to interact
 
-The UI currently uses Chinese labels. The exact labels below help you locate controls; the explanations are in English.
+The language selector changes the controls and menus. Saved project text, files and terminal output keep their original language.
 
 | Goal | Entry point | Result |
 | --- | --- | --- |
@@ -20,18 +28,19 @@ The UI currently uses Chinese labels. The exact labels below help you locate con
 | Ask about machines, filament, faults and accessories | Sarah chat | Updates device knowledge, material evidence and shopping list |
 | Install tools, diagnose connections, repair the workbench | Mike chat | Updates local configuration and verification records |
 | View projects, models, materials, history and handoffs | PrintLab web workbench | Displays data from the current workspace |
-| Capture a new idea | “新想法” (New idea), then “复制需求到对话” (Copy requirements to chat) | Paste into the task-group chat; the agent creates the project |
-| Start a specific prepared print | Task checks and start control under “待打印” (Prepared prints) | Uses current device state, clear-plate confirmation and task-specific authorization |
+| Save a brief | **New Idea → Create project** | Saves a local project with an ID |
+| Discuss an idea before saving | **New Idea → Copy project brief** | Copies instructions to paste into your chat |
+| Start a specific prepared print | Task checks and start control under **Prepared Prints** | Uses current device state, clear-plate confirmation and task-specific authorization |
 
-The page displays agent outputs through shared files. Chats handle requirements, tools and project updates. The New idea control produces a prompt to paste; the project enters the gallery only after the agent acts on it.
+The standalone app has an embedded terminal. In a browser, use your own agent in the same workspace. An embedded Bambuddy panel offers the copy action. Open PrintLab directly to create or delete a project.
 
 ## Create your first object
 
-Create a chat in the same workspace, for example “Task group · Desk headphone hook”, and send:
+If you prefer starting in chat, create a chat in the same workspace, for example “Task group · Desk headphone hook”, and send:
 
 > I want a desk headphone hook. Create a PrintLab project and record its purpose plus the desk thickness, available space and headphone weight that I need to measure. Establish requirements first; wait for my measurements before shape concepts. Record Sarah's material/accessory checks and Mike's tool checks in the project assignments. Give me the project ID and gallery entry point.
 
-The agent uses `printlab new` to create a folder and an ID such as `P001`, then records requirements and assignments. Refresh the page and open it under “项目图册” (Project gallery) to see requirements, files and handoffs. A new project shows “预览待生成” (Preview not yet generated) until real geometry is exported.
+The agent uses `printlab new` to create a folder and an ID such as `P001`, then records requirements and assignments. If you already saved the project in the UI, give the agent that ID and continue it. Open **Projects** to see requirements, files and handoffs. A model preview becomes available when real geometry is exported.
 
 One task-group chat can cover every stage of one object. When collaboration is needed, give Sarah or Mike the same project ID and a specific question. Save actual chat entry points in `Context/team.md` and project tasks in `Review/team.md`.
 

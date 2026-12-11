@@ -81,31 +81,32 @@ def main():
             else:
                 raise RuntimeError('Fixture server startup timed out')
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                engine = os.environ.get('PRINTLAB_BROWSER_ENGINE', 'chromium')
+                browser = {'chromium': playwright.chromium, 'webkit': playwright.webkit}[engine].launch()
                 page = browser.new_page(viewport={'width':1440,'height':1100})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(f'http://127.0.0.1:{port}/#/prepared')
                 page.locator('main img').evaluate('(image) => image.decode()')
-                page.get_by_role('button',name='核验设备与材料',exact=True).click()
+                page.get_by_role('button',name='Check printer and filament',exact=True).click()
                 if sys.platform == 'darwin':
-                    page.get_by_role('heading',name='核验通过',exact=True).wait_for()
-                    button = page.get_by_role('button',name='启动打印',exact=True)
+                    page.get_by_role('heading',name='Checks passed',exact=True).wait_for()
+                    button = page.get_by_role('button',name='Start print',exact=True)
                     expect(button).to_be_disabled()
                     page.get_by_role('checkbox').check()
                     expect(button).to_be_enabled()
                     page.screenshot(path=str(output/'prepared-ready.png'),full_page=True)
                     button.click()
-                    page.get_by_text('已提交，等待设备确认',exact=True).wait_for(timeout=30000)
+                    page.get_by_text('Submitted · Awaiting printer confirmation',exact=True).wait_for(timeout=30000)
                     assert sends == ['send-once']
                     assert core.read_json(job_dir/'official-inspection.json')['receipt']['evidence'] == 'file-only'
                     page.reload()
-                    page.get_by_text('已提交，等待设备确认',exact=True).wait_for()
-                    assert page.get_by_role('button',name='启动打印',exact=True).count() == 0
+                    page.get_by_text('Submitted · Awaiting printer confirmation',exact=True).wait_for()
+                    assert page.get_by_role('button',name='Start print',exact=True).count() == 0
                     assert sends == ['send-once']
                 else:
-                    page.get_by_role('heading',name='暂时不能启动',exact=True).wait_for()
-                    assert page.get_by_role('button',name='启动打印',exact=True).count() == 0
+                    page.get_by_role('heading',name='Print blocked',exact=True).wait_for()
+                    assert page.get_by_role('button',name='Start print',exact=True).count() == 0
                     assert not sends
                 page.screenshot(path=str(output/'prepared-result.png'),full_page=True)
                 assert not errors, errors

@@ -1,13 +1,16 @@
 """Studio server with same-origin, explicitly confirmed prepared-print controls."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager, suppress
 import asyncio
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
-from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, UUID4
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, bambuddy, core, shop, history
@@ -57,9 +60,9 @@ async def workflow_error(request, exc):
 async def security_headers(request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["Referrer-Policy"] = "same-origin"
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     # Embedding in the local Bambuddy panel is intentional. Never allow scripts in user documents.
-    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/prepared") else "no-cache"
+    response.headers.setdefault("Cache-Control", "no-store" if request.url.path.startswith("/api/prepared") else "no-cache")
     if request.url.path.startswith("/api/prepared"):
         response.headers["X-Frame-Options"] = "DENY"
     return response
@@ -68,7 +71,7 @@ async def security_headers(request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__, "read_only": False,
-            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1"]}
+            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "project-create-v1"]}
 
 
 @app.get('/api/history')
@@ -88,6 +91,29 @@ def onboarding_status():
 @app.get("/api/projects")
 def projects():
     return {"projects": core.list_projects()}
+
+
+class CreateProject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: UUID4
+    name: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00-\x1f]+$")
+    kind: Literal["functional", "sculpture"]
+    summary: str = Field(max_length=2000)
+    brief: str = Field(max_length=2000 + 2 + 4000)  # Purpose, paragraph break and notes
+
+
+@app.post("/api/projects", status_code=201)
+def create_project(body: CreateProject, request: Request):
+    _session(request, write=True)
+    try:
+        project = core.new_project(body.name.strip(), body.kind, body.brief, body.summary,
+                                   request_id=str(body.request_id))
+    except core.WorkflowError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (OSError, ValueError):
+        logging.getLogger("printlab").exception("Could not save a new project")
+        raise HTTPException(409, "Could not save the project. Check workspace permissions and templates.") from None
+    return {"id": project["id"]}
 
 
 @app.get("/api/projects/{pid}")
@@ -111,7 +137,7 @@ def delete_project(pid: str, body: DeleteProject, request: Request):
         raise HTTPException(409, str(exc)) from exc
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         logging.getLogger("printlab").exception("Project %s cleanup failed", pid)
-        raise HTTPException(409, '清理未完成，请检查文件占用、工作区权限和本地记录后重试') from exc
+        raise HTTPException(409, 'Cleanup incomplete. Check for open files, workspace permissions, and the local records before retrying.') from exc
 
 
 @app.get("/api/projects/{pid}/confirmation")
@@ -139,22 +165,44 @@ def device():
     return bambuddy.device()
 
 
+@app.get("/api/print-manager/{section}")
+def open_print_manager(section: Literal["home", "inventory", "queue", "archives"], request: Request):
+    """Recheck on click. The service may have stopped since the last overview."""
+    config = core.config()
+    base = bambuddy.print_manager_url(config.get("bambuddy_url", bambuddy.DEFAULT_URL))
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if base:
+        parsed = urlsplit(base)
+        # A browser on another machine must use the configured private host.
+        local = {"127.0.0.1", "localhost", "::1"}
+        if parsed.hostname in local and request.url.hostname not in local:
+            host = config.get("tailscale_ip")
+            if not host or request.url.hostname != host:
+                return RedirectResponse("/#/device", headers=headers)
+            base = parsed._replace(netloc=host + (f":{parsed.port}" if parsed.port else "")).geturl()
+        return RedirectResponse(base + "/" + ("" if section == "home" else section), headers=headers)
+    return RedirectResponse("/#/device", headers=headers)
+
+
 @app.get("/api/overview")
 def overview():
     from . import onboarding
     projects = core.list_projects()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    bambuddy_url = bambuddy.service_url(core.config().get("bambuddy_url", bambuddy.DEFAULT_URL))
+    with ThreadPoolExecutor(max_workers=3) as pool:
         a, b = pool.submit(bambuddy.device), pool.submit(bambuddy.inventory)
+        manager = pool.submit(bambuddy.print_manager_url, bambuddy_url)
         device, inventory = a.result(), b.result()
+        print_manager_url = manager.result()
     counts = {s: sum(p.get("status") == s for p in projects) for s in ("designing", "awaiting_review", "printing", "completed")}
     counts["total"] = len(projects)
     counts["active"] = sum(p.get("status") in {"preparing", "running", "printing", "paused", "dispatching", "submitted"} for p in projects)
-    actions = [{"title": p["name"], "detail": "模型待确认" if p["status"] == "awaiting_review" else "打印结束，等待实物检查", "project_id": p["id"]} for p in projects if p.get("status") in {"awaiting_review", "awaiting_physical_review"}]
+    actions = [{"title": p["name"], "detail": "Model awaiting review" if p["status"] == "awaiting_review" else "Print finished. Inspect the physical part.", "project_id": p["id"]} for p in projects if p.get("status") in {"awaiting_review", "awaiting_physical_review"}]
     if device["state"] != "online" or device.get("stale"):
-        actions.append({"title": "设备连接待核验", "detail": device["message"]})
+        actions.append({"title": "Check the printer connection", "detail": device["message"]})
     return {"projects": projects, "counts": counts, "device": device, "inventory": inventory,
             "onboarding": onboarding.view(device, inventory),
-            "bambuddy_url": core.config().get("bambuddy_url", "http://127.0.0.1:8017"),
+            "bambuddy_url": bambuddy_url, "print_manager_url": print_manager_url,
             "updated_at": core.now(), "library_count": len(core.library()["documents"]), "action_items": actions}
 
 
@@ -180,7 +228,7 @@ def document(relative: str):
 app.include_router(prepared_router)
 
 # Mount last so a SPA route cannot shadow an API endpoint.
-dist = core.ROOT / "Harness/studio/dist"
+dist = Path(os.environ.get("PRINTLAB_STUDIO_DIST", core.ROOT / "Harness/studio/dist"))
 if dist.is_dir():
     if (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")

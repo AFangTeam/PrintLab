@@ -171,7 +171,7 @@ def normalize(archive, run, jobs):
         'id': f"run-{run['id']}" if run else f"archive-{archive['id']}",
         'archive_id': archive.get('id') or source.get('archive_id'),
         'printer_id': source.get('printer_id'),
-        'name': source.get('print_name') or archive.get('print_name') or '未命名打印',
+        'name': source.get('print_name') or archive.get('print_name') or 'Untitled print',
         **linked,
         'origin': 'linked_project' if linked['project_id'] else 'external',
         'launch_app': None,  # Cloud task/design IDs do not prove Handy versus Studio.
@@ -212,7 +212,7 @@ def detach_project(project_id):
     relative = 'Runtime/history/latest.json'
     cache_path = core.safe_path(core.ROOT, relative, require_file=False)
     if cache_path != core.ROOT / relative:
-        raise core.WorkflowError('历史缓存目录已重定向，无法安全清理')
+        raise core.WorkflowError('History cache directory is redirected. Restore the expected path before cleanup.')
     cached = core.read_json(cache_path, {})
     items = cached.get('items', [])
     linked = [row for row in items if row.get('project_id') == project_id]
@@ -235,7 +235,7 @@ def view(force=False, client_factory=None):
         pid = core.config().get('printer_id')
         if type(pid) is not int:
             return {'state': 'unconfigured', 'stale': False, 'items': [],
-                    'message': '连接 Bambuddy 并配置打印机后，这里会显示已捕获的打印历史。'}
+                    'message': 'Connect Bambuddy and configure a printer to see captured print history.'}
         if cached.get('printer_id') != pid:
             cached = {}
         stamp = timestamp(cached.get('updated_at'))
@@ -290,12 +290,12 @@ def view(force=False, client_factory=None):
                                    'all_recorded_pages_loaded': True, 'all_lifetime_prints_verified': False,
                                    'cloud_history_synced': False},
                       'recovery': recovery,
-                      'message': '已读取 Bambuddy 保存的全部分页记录。账号旧历史导入已排除在本轮开发范围外。'}
+                      'message': 'Loaded all records stored by Bambuddy. Account history is outside this view.'}
             core.write_json(cache_path, result)
             return result
         except (httpx.HTTPError, core.WorkflowError, OSError, ValueError, KeyError, TypeError):
             return {**cached, 'state': 'unavailable', 'stale': True, 'items': cached.get('items', []),
-                    'message': '历史同步失败，保留上次成功记录；本次没有确认完整覆盖。'}
+                    'message': 'History sync failed. Showing the last successful results. Coverage may be incomplete.'}
         finally:
             if client:
                 client.close()

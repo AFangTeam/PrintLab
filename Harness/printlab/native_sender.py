@@ -7,41 +7,41 @@ def capability(report):
     blockers = []
     pid, jid = report.get('project_id'), report.get('job_id')
     if not pid or not jid:
-        return {'available': False, 'kind': 'bambu_native', 'message': '请选择已绑定具体设备的待打印任务'}
+        return {'available': False, 'kind': 'bambu_native', 'message': 'Select a prepared job bound to a specific printer.'}
     job = core.read_json(core.job_path(pid, jid) / 'job.json', {})
     if job.get('mapping', {}).get('transport') != 'bambu_native':
-        blockers.append('任务尚未明确绑定原生内置 eMMC 通道（bambu_native）')
+        blockers.append('Bind this job to the native eMMC route (bambu_native).')
     from .machine_profiles import model_id
     if model_id(job.get('sliced_printer_model')) != 'X2D':
         blockers.append('Native workbench dispatch is limited to an explicitly identified X2D')
     dev_mode = report.get('transport', {}).get('developer_mode')
     if dev_mode is not True:
-        blockers.append('设备未报告开发者模式已启用，原生通道不可用')
+        blockers.append('The native route requires the printer to report Developer Mode as enabled.')
     device_state = report.get('device', {}).get('state')
     if device_state not in {'IDLE', 'FINISH'}:
-        blockers.append(f'原生通道需要设备处于 IDLE 或已清板的 FINISH 状态（当前：{device_state or "未知"}）')
+        blockers.append(f'The native route requires IDLE or FINISH with a clear plate (current state: {device_state or "unknown"}).')
     if any(c.get('id') == 'diagnostics' and c.get('status') == 'blocked' for c in report.get('checks', [])):
-        blockers.append('设备存在活动 HMS 故障告警，请先清除后再发打印')
+        blockers.append('Resolve active HMS alerts before sending a print.')
     client_path = core.ROOT / 'Harness/native-client.mjs'
     toolchain = core.read_json(core.ROOT / 'Harness/native-toolchain.json', {})
     node_path = toolchain.get('node', {}).get('path')
     helper_path = toolchain.get('helper_path')
     if not client_path.is_file() or not toolchain:
-        blockers.append('原生适配器或工具链锁定文件缺失')
+        blockers.append('The native adapter or toolchain lock is missing.')
     elif not node_path or not Path(node_path).is_file():
-        blockers.append('锁定的 Node 运行时不可用')
+        blockers.append('The locked Node runtime is unavailable.')
     elif not helper_path or not Path(helper_path).is_file():
-        blockers.append('原生发送助手二进制（bambu-native-print）缺失')
+        blockers.append('The native helper binary (bambu-native-print) is missing.')
     return {
         'available': not blockers,
         'kind': 'bambu_native',
         'blockers': blockers,
-        'message': '；'.join(blockers) if blockers else '可通过 X2D 原生内置 eMMC 通道发送（不依赖 Studio 窗口），设备接受与首层须另行读回',
+        'message': ' '.join(blockers) if blockers else 'The X2D native eMMC route is available. Verify printer acceptance and the first layer separately.',
         'independent_dispatch_verified': False,
         'limitations': [
-            '要求 X2D 保持 LAN Only + 开发者模式开启且无活动 HMS 告警',
-            '要求本机工作台服务具备 macOS 本地网络访问权限',
-            '发送结果未知时先对账，严禁自动重发',
+            'Requires X2D in LAN Only and Developer Mode, with no active HMS alerts.',
+            'Requires macOS Local Network access for the workbench service.',
+            'Verify uncertain submission results before retrying.',
         ],
     }
 

@@ -6,7 +6,11 @@ Give the user a persistent workbench, shared records, clear roles and projects t
 
 When the user supplies this repository and asks for installation, read the README and AGENTS first. Complete authorized setup, software checks and repairs using the steps below. For account login, credential authorization, system-permission choices, physical measurement or loading material, give concrete instructions and continue after obtaining the real result.
 
-Paths are relative to the repository root. Use one persistent local workspace. Replace example project IDs with IDs actually returned by commands. Communicate in the user's preferred language; some detailed references and the workbench UI remain Chinese, as documented in [language coverage](LANGUAGE.md).
+Paths are relative to the workspace root. Use one persistent local workspace. Replace example project IDs with IDs actually returned by commands. Communicate in the user's preferred language. The workbench supports English and Simplified Chinese. Some detailed references retain their original language, as documented in [language coverage](LANGUAGE.md).
+
+## Taking over in the standalone macOS app
+
+The embedded Codex terminal opens in the workspace selected by PrintLab. Check `./Harness/bin/printlab --help`, `./Harness/bin/printlab context` and `./Harness/bin/printlab onboarding status`. Use the project ID when continuing a saved brief. The app supplies the server and runtime. Skip the checkout installation and server steps and continue with device and preference setup. See the [macOS guide](../Harness/macos/README.md).
 
 ## Download and install
 

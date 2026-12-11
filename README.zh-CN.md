@@ -18,7 +18,17 @@ PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协�
 
 ## 从这里开始
 
-首次启动后打开**项目图册**，你会看到空的项目列表，打印机也处于未配置状态。
+打开**新想法**，输入名称并选择**创建项目**。无需连接打印机即可记录需求。工具栏可在英语和简体中文之间切换。
+
+### macOS 独立应用
+
+将 DMG 内的 **PrintLab** 拖到**应用程序**，从那里打开。应用会自动启动本地工作台。在**工作室 → 打开工作空间文件夹**中可以找到项目和配置。
+
+选择 **Codex 终端 → 使用 ChatGPT 登录**，在浏览器完成授权。如果 Codex 已通过 ChatGPT 登录，可直接**打开 Codex 终端**。在项目中选择**在 Codex 中继续**即可准备提示词，由你决定何时插入和发送。
+
+**设备**页面会检查独立安装的 Bambuddy 是否可用，如无法连接则提供设置指引。详见 [macOS 安装、构建和验证指南](Harness/macos/README.md)。
+
+### 从源码安装
 
 把仓库链接和下面这段话发给具有本机终端、文件读写能力的 Codex 或其他 Agent。
 
@@ -58,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南](docs/WINDOWS.md)。
 
-工作台界面目前为中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
+可在工作台工具栏选择英语或简体中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
 
 ## 这支队伍怎样配合
 
@@ -70,7 +80,7 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 
 ## 工作台里有什么
 
-- 在项目图册查看模型和设计版本。打开项目，点击 **删除项目**，核对名称和编号后点 **永久删除**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
+- 在项目图册查看模型和设计版本。打开项目，点击 **Delete project**，核对名称和编号后点 **Delete permanently**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
 - Bambuddy 提供的设备、材料与已捕获打印历史。
 - 灵感收藏、个人偏好和每轮选图记录。
 - 跨项目配件清单、库存与采购记录。
@@ -103,7 +113,7 @@ Mac 使用 macOS 14+，推荐 Apple Silicon。Windows 提供原生 PowerShell �
 ```bash
 Runtime/venv/bin/python scripts/verify_onboarding.py
 Runtime/venv/bin/python -m pytest Harness/tests -q
-node --test Harness/tests/native-inspection.test.mjs
+node --test Harness/tests/*.test.mjs
 cd Harness/studio && npm run build
 ```
 

@@ -1,77 +1,77 @@
-# {{project_name}} · 需求
+# {{project_name}}  · Brief
 
-- 用途与使用者：
-- 实测尺寸与单位（mm）：
-- 尚未测量的关键尺寸：
-- 安装/配合方式：
-- 材料与环境约束：
-- 外观参考及许可：
-- 项目来源：新设计 / 已有模型改装或风格化 / 原样复打
-- 建模模型按 Context/agent-policy.json 与使用者当前可用环境选择，记录实际执行证据
-- 已有模型改装：填写 Review/remix-plan.md，保留来源、原件、功能保护区和可改外形
-- 正式交付格式：新设计默认 3MF；复用已有项目可沿用原格式，保留原件与来源
-- 可编辑源文件：随版本保留
-- 完成标准：
-- 本次不做：
+- Intended use and user
+- Measured dimensions in mm
+- Critical dimensions still to measure
+- Installation and fit
+- Material and environmental constraints
+- Visual references and licenses
+- Project type (new design, remix, or unchanged reprint)
+- Choose the modeling agent model using Context/agent-policy.json and the available environment. Record what actually ran.
+- For a remix, complete Review/remix-plan.md. Retain the source and original file, and identify protected interfaces and surfaces that may change.
+- Final format defaults to 3MF for new designs. Reused projects may retain the existing format. Keep the original and its source.
+- Retain editable source files with each revision.
+- Acceptance criteria
+- Out of scope
 
-## 公开分享意图（按需）
+## Public Sharing Intent (Optional)
 
-默认仅本地设计/私人打印；收藏与风格参考不代表改编发布授权。用户提出MakerWorld公开上传时，再按 `Library/Publishing/README.md` 判断原创、实质Remix或打印配置，运行 `printlab publish init / check / prepare`；权威记录在 `Review/Publication/record.json`。上传确认独立于设计确认和打印确认。
+Default to local design and private printing. Verify permission before publishing adaptations based on saved models or style references. When the user requests public MakerWorld sharing, follow `Library/Publishing/README.md` to identify an original design, substantial remix, or print profile. Run `printlab publish init / check / prepare` and record the result in `Review/Publication/record.json`. Confirm upload separately from design and print approvals.
 
-## 未确认假设
+## Unverified Assumptions
 
-没有证据的尺寸、载荷、材料和偏好在此列出，不能冒充已确认事实。
+List dimensions, loads, materials, and preferences that still need evidence.
 
-## 非打印配件
+## Nonprinted Parts
 
-制作决定是否明确：待确认。确定制作后用共享 `printlab shop confirm / sync` 记录配件；未知规格与数量标待核实。此处只记录需求出处，库存与购买状态以 `Library/Shopping/list.json` 为准。
+Build decision pending. After confirmation, record parts using the shared `printlab shop confirm / sync` commands. Flag unknown specifications and quantities. Record requirement sources here and track inventory and purchases in `Library/Shopping/list.json`.
 
-## 设计阶段与用户选择
+## Design Stage and User Choices
 
-默认顺序：讨论需求 → 单张外形方案选一款 → 同款四套三视图选一整套 → 正式建模 → 真实模型对照与修正 → 配色确认 → 正式3MF → 试切片与具体打印确认 → 实物复盘。已有选择直接接续；原样复打免重复选图。
+For appearance-led work, confirm the requirements, choose a concept, choose one complete set from four sets of matching three-view drawings, then model, compare the actual geometry, and revise. Confirm colors, export the final 3MF, trial slice, authorize the specific print job, and inspect the part. Carry forward prior selections. Unchanged reprints can skip image selection.
 
-- 当前阶段：需求交流
-- 候选方案编号、效果图路径与差异：
-- 效果图类型：简化模型渲染 / 概念效果图（需标注）
-- 用户选定的造型、确认出处与修改意见：
-- 同款四套三视图路径、编号、一致性检查：
-- 用户选定的一整套三视图、确认出处与已知推定：
-- 当前实际模型及对应三视图、与已选图的差异/修正：
-- 选定造型后的配色候选及效果图：
-- 用户确认的配色、拟用料卷与确认出处：
-- 确认后的正式3MF路径、版本及真实模型核对：
+- Current stage is requirements discussion.
+- Candidate IDs, image paths, and differences
+- Label images as simplified model renders or concept images.
+- Selected shape, approval source, and requested changes
+- Paths, IDs, and consistency checks for the four three-view sets
+- Selected three-view set, approval source, and known assumptions
+- Current model, corresponding three views, and differences or corrections from the selected images
+- Color options and previews for the selected shape
+- Confirmed colors, planned spools, and approval source
+- Final 3MF path, revision, and actual model checks
 
-## 材料与整体美化（选定造型后展开配色）
+## Materials, Colors, and Finish
 
-- 已有可用料卷、颜色/质感及库存核对时间：
-- AMS 当前装载与需要换入的料卷：
-- 用途、强度、温度等材料约束：
-- 主色 / 辅色 / 强调色与造型、使用环境的关系：
-- 多色 / 渐变 / 分色分件的采用理由与方案：
-- 表面质感、接缝、可见打印面及装配效果：
-- 换色废料、预计耗时和用量的取舍：
-- 配色预览、用户反馈及3MF实际分色/耗材映射：
-- 仍待核实的材料与设备条件：
+- Available spools, colors, finish, and date last checked
+- Loaded AMS spools and planned swaps
+- Material requirements for use, strength, and temperature
+- Primary, secondary, and accent colors in relation to the shape and setting
+- Plan and rationale for multicolor, gradients, or color-separated parts
+- Surface finish, seams, visible print surfaces, and assembled appearance
+- Trade-offs among color-change waste, print time, and filament use
+- Color previews, user feedback, and actual 3MF color and filament mapping
+- Material and printer conditions still to verify
 
-## 换材、悬垂与成品专项检查
+## Filament Changes, Overhangs, and Part Inspection
 
-- 原作者材料与摆放方向、本次变化及依据：
-- 作者内置几何支撑 / 切片器新增支撑（分别记录）：
-- 关键圆角、悬垂、桥接、薄边的承托覆盖/间隙与逐层刀路：
-- 针对实际材料的局部速度、冷却、桥接流量及干燥条件，哪些仅配置、哪些已实测：
-- 首层之外需要观察的成形部位/高度与成品检查项：
-- 拆支撑前后质量、安装配合与仍未验收项：
+- Original material and orientation, any changes, and their rationale
+- Record modeled supports and slicer-generated supports separately.
+- Support coverage, clearance, and layer toolpaths for critical fillets, overhangs, bridges, and thin edges
+- Record configured and tested values for local speed, cooling, bridge flow, and drying conditions.
+- Areas or heights to observe after the first layer and checks for the finished part
+- Quality before and after support removal, fit, and acceptance checks still pending
 
-温度范围正常、几何支撑存在、首层正常或机器100%完成，均不能单独保证成品合格。
+Inspect the finished part even when temperatures, supports, the first layer, and the printer completion report look correct.
 
-## 实时装料与用料记录
+## Loaded Filament and Usage Records
 
-- 设备/台账读取时间：
-- 包装英文品牌、材料系列、颜色及已核实料号：
-- 用户槽位1–4、关联料卷与实际喷嘴路线：
-- 装料状态与设备报告余量（缺失或-1标未知）：
-- 余量依据：设备报告 / 账面估算 / 历史起点 / 称重快照，是否过期：
-- 实际打印批次、使用料卷、完成/失败/取消结果与已知用量：
-- 尚未核实的映射或RFID/手工重复身份：
+- Printer and inventory read times
+- Brand as printed on the packaging, filament series, color, and verified part number
+- Slots 1–4, assigned spools, and actual nozzle mapping
+- Loaded status and printer-reported amount. Treat missing values and -1 as unknown.
+- Remaining-filament evidence (printer report, inventory estimate, historical baseline, or measured snapshot) and freshness
+- Print run, spools used, result (completed, failed, or cancelled), and known usage
+- Unverified mappings and possible duplicate RFID and manual spool records
 
-耗材余量按设备报告、库存估算或使用者实称结果记录来源。设备卡填写使用者实际拥有的板型，本次清板与装料事实关联当前任务。
+Record the source of the remaining filament amount. Save the physical build plate type on the device card. Tie each clear-plate and filament confirmation to the current job.

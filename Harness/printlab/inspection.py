@@ -16,6 +16,17 @@ from . import core
 VERSION = '1.1.33'
 
 
+def install():
+    """Use the shipped installer and lockfile, with all output in the selected workspace."""
+    script = Path(__file__).resolve().parents[2] / 'scripts/install_inspector.py'
+    # Keep the signed application read-only, including Python's bytecode caches.
+    result = subprocess.run([sys.executable, '-I', '-B', '-X', 'utf8', str(script),
+                             '--workspace', str(core.ROOT)], stdout=sys.stderr)
+    if result.returncode:
+        raise core.WorkflowError('Could not install the offline inspector. Check Node.js 22+, npm and the network.')
+    return self_test()
+
+
 def artifact_model(artifact, job):
     model = job.get('sliced_printer_model')
     if not model:
@@ -59,10 +70,13 @@ def inspect(jd, job, *, timeout=90):
     from .native import _terminate_group
     # Implementation lives with the package, even when PRINTLAB_ROOT is a test workspace.
     harness = Path(__file__).resolve().parent.parent
-    entry = harness.parent / 'Runtime/third-party/bambu-inspector/node_modules/bambu-printer-mcp/dist/index.js'
+    inspector = 'Runtime/third-party/bambu-inspector/node_modules/bambu-printer-mcp/dist/index.js'
+    entry = core.ROOT / inspector
+    if not entry.is_file():
+        entry = harness.parent / inspector
     node = _find_node(harness)
     if not node or not entry.is_file():
-        raise core.WorkflowError('离线检查器未安装。运行 python scripts/install_inspector.py 后重试检查；未发送打印。')
+        raise core.WorkflowError('Offline inspector unavailable. Run printlab install-inspector with Node.js 22+ and npm installed.')
     artifact = core.safe_path(jd, job['artifact'])
     plate = job.get('plate')
     if type(plate) is not int or plate < 1:

@@ -208,6 +208,7 @@ def parser():
     route.add_argument('--bambuddy-permission', choices=['unknown', 'granted', 'declined'], default='unknown')
     route.add_argument('--keep-cloud', action='store_true', help='User explicitly wants to preserve cloud functions')
     sub.add_parser("doctor")
+    sub.add_parser("install-inspector", help="Install the optional npm inspector and check a synthetic file offline")
     r = sub.add_parser("review")
     r.add_argument("project")
     r.add_argument("--outcome", required=True, choices=["passed", "failed", "needs_changes"])
@@ -272,7 +273,7 @@ def parser():
     return p
 
 
-def main(argv=None):
+def main(argv=None, *, studio_url=None):
     a = parser().parse_args(argv)
     try:
         if a.command == 'workspace':
@@ -375,7 +376,10 @@ def main(argv=None):
                 with core.project_write_lock(p):
                     ingest.ensure_preview(p, revision)
             result = core.summary(p)
-            result["studio_url"] = core.config().get("studio_url", "http://127.0.0.1:8018") + "/?project=" + a.project
+            if studio_url is None:
+                studio_url = core.config().get("studio_url", "http://127.0.0.1:8018")
+            route = f"/#/projects/{result['id']}"
+            result["studio_url"] = studio_url.rstrip("/") + route if studio_url else None
         elif a.command == "slice":
             mapping = json.loads(a.mapping_json)
             if not isinstance(mapping, dict):
@@ -482,6 +486,9 @@ def main(argv=None):
         elif a.command == 'history':
             from . import history
             result = history.view(force=a.refresh)
+        elif a.command == 'install-inspector':
+            from . import inspection
+            result = inspection.install()
         else:
             result = core.doctor()
         print(json.dumps(result, ensure_ascii=False, indent=2))

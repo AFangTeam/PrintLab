@@ -1,5 +1,15 @@
 # 致谢、第三方工具与独立安装
 
+## Standalone macOS distribution
+
+The [DMG build](../Harness/macos/README.md) includes CPython 3.12.15 from [python-build-standalone](https://github.com/astral-sh/python-build-standalone), the workbench's Python packages and compiled web assets. [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0 with the 0.11.0 Fit addon renders the terminal. The pinned [OpenAI Codex CLI 0.177.0](https://github.com/openai/codex/releases/tag/rust-v0.177.0) package includes its command-line helpers, including [ripgrep](https://github.com/BurntSushi/ripgrep). The build checks the archive SHA-256 for the target architecture. Its source URL, version and digest are saved in `Contents/Resources/Notices/Codex/SOURCE` alongside the notices. The lockfiles and web dependency licenses are in `Notices`. CPython and installed Python packages retain their license files in `Resources/Python`.
+
+Bambuddy, Bambu Studio, the file inspector and modeling tools are separate installations. The app connects to those tools only for the features that use them.
+
+The optional `printlab install-inspector` command installs `bambu-printer-mcp` 1.1.33 from the npm lockfile shipped with PrintLab. Its locked dependencies include `cross-spawn` 7.1.2 and `ws` 8.23.2. The command checks a synthetic local file and leaves printer configuration unchanged.
+
+## 独立安装的工具
+
 PrintLab 发布包保留原创工作台、流程、适配接口与项目模板。下面的程序、插件、源码、权重和技能由使用者从原作者渠道下载，各自遵守原许可。
 
 感谢以下项目的作者与贡献者。它们为这套流程提供了建模、设备管理、切片等能力；PrintLab 的原创贡献是工作台、协作流程与适配接口。下列链接用于标明来源，不表示上游作者对 PrintLab 的背书或合作关系。

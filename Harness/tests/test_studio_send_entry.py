@@ -43,7 +43,7 @@ def test_current_upgrade_and_dual_material_are_reported_together(env):
     core.write_json(jd / 'job.json', job)
     result = bridge.diagnose('P1','J1')
     assert not result['static_compatible']
-    assert '02.09.01.70' in result['message'] and '单主料' in result['message']
+    assert '02.09.01.70' in result['message'] and 'one primary AMS filament' in result['message']
     with patch.object(bridge,'dispatch') as dispatch:
         with pytest.raises(bridge.BeforeSendError):
             bridge.send_approved('P1','J1',execute=True)

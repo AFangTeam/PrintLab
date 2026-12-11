@@ -1,0 +1,65 @@
+main:has(.codex-route:not([hidden])) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--bar-height, 64px));
+  padding-block: 24px;
+}
+.codex-route:not([hidden]), .codex-page {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.codex-route:not([hidden]) ~ .page-footer { display: none }
+.codex-page .codex-header { margin-bottom: 20px; align-items: center }
+.codex-header p { margin-top: 6px; font-size: 14px }
+.codex-header h1 { font-size: 28px }
+.codex-header .button { margin: 0 }
+.codex-welcome {
+  margin: auto;
+  padding-block: clamp(16px, 5vh, 64px);
+  text-align: center;
+  max-width: 56ch;
+}
+.codex-welcome > svg { color: var(--accent); margin-bottom: 16px }
+.codex-welcome h2 { font-size: clamp(22px, 2.5vw, 30px) }
+.codex-welcome p { margin-top: 12px; color: var(--muted); text-wrap: pretty }
+.codex-welcome .codex-note { margin: 28px auto 0; font-size: 13px; max-width: 48ch }
+.codex-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+.codex-draft {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--accent-soft);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.codex-draft p { margin-top: 4px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere }
+.codex-draft > div { flex: 1 }
+.codex-draft .icon-button { align-self: flex-start; color: var(--text) }
+.codex-screen {
+  flex: 1;
+  min-height: 230px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: #151a17;
+}
+.codex-screen .xterm { height: 100% }
+@media (max-width: 760px) {
+  .codex-draft { display: grid; grid-template-columns: 1fr auto; gap: 8px }
+  .codex-draft .icon-button { grid-area: 1 / 2 }
+  .codex-draft .button { justify-self: start }
+  .codex-screen { padding: 8px }
+  .codex-header h1 { font-size: 24px }
+}

@@ -101,7 +101,7 @@ def card(pid, jid=None, device=None):
     plate = core.read_json(core.ROOT/'Library/Devices/X2D/device.json',{}).get('user_confirmed',{}).get('build_plate_description')
     if not jid:
         return {'project_id':project['id'],'project_name':project['name'],'revision':project.get('current_revision'),
-                'job_id':None,'plate_type':plate,'missing':[{'key':'slice','label':'尚未准备具体切片任务','needs_user':False}],
+                'job_id':None,'plate_type':plate,'missing':[{'key':'slice','label':'Prepare a specific sliced print job','needs_user':False}],
                 'can_approve':False,'already_dispatched':False,'facts':{}}
     jd = core.job_path(pid,jid)
     job = core.read_json(jd/'job.json')
@@ -124,9 +124,9 @@ def card(pid, jid=None, device=None):
     missing=[{'key':'configuration','label':issue,'needs_user':False} for issue in issues]
     if not dispatched:
         if not facts.get('plate_clear',{}).get('value') or not facts.get('plate_clear',{}).get('fresh'):
-            missing.append({'key':'plate_clear','label':'本次打印板已清空','needs_user':True})
+            missing.append({'key':'plate_clear','label':'Confirm a clear build plate for this print','needs_user':True})
         if not facts.get('print_authorized',{}).get('value') or not facts.get('print_authorized',{}).get('fresh'):
-            missing.append({'key':'print_authorized','label':'允许这一个具体任务开始打印','needs_user':True})
+            missing.append({'key':'print_authorized','label':'Authorize this specific print job','needs_user':True})
     if device is None:
         from . import bambuddy
         device=bambuddy.device()
@@ -153,4 +153,4 @@ def card(pid, jid=None, device=None):
             'routes':routes,'facts':facts,'missing':missing,'already_dispatched':dispatched,
             'can_approve':not missing and not dispatched and job.get('state') in {'awaiting_approval','approved'},
             'device_fresh':fresh_device,'observed_at':(device or {}).get('updated_at'),
-            'device_note':'设备状态只用于核对；软件与下发安全门仍需实时检查。'}
+            'device_note':'Verify the live printer state and submission requirements before sending.'}
