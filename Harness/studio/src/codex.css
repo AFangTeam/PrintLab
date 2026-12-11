@@ -1,0 +1,22 @@
+.codex-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.codex-screen {
+  height: max(360px, calc(100vh - 275px));
+  min-width: 0;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid #354139;
+  border-radius: 10px;
+  background: #151a17;
+}
+
+.codex-screen .xterm {
+  height: 100%;
+}

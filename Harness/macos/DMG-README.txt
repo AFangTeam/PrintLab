@@ -12,6 +12,10 @@ Choose Studio > Open Workspace Folder to open that folder in Finder.
 To use the bundled CLI from Terminal:
 /Applications/PrintLab.app/Contents/Resources/bin/printlab --help
 
+Open Codex Terminal in the sidebar and choose Sign in with ChatGPT.
+Complete authorization in your browser. Codex opens inside PrintLab
+using this workspace and its normal sign-in and approval settings.
+
 Open print manager goes to a running Bambuddy instance. If Bambuddy is
 unavailable, PrintLab opens the device setup page.
 

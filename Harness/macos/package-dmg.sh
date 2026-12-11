@@ -27,7 +27,7 @@ notices="$resources/Notices"
 mkdir -p "$bundle/Harness/"{macos,printlab,studio} "$bundle/scripts" \
   "$seed/Library" "$seed/Harness/macos" "$notices/web" "$resources/bin"
 cp "$root/Harness/printlab/"*.py "$bundle/Harness/printlab/"
-cp "$source_dir/desktop.py" "$bundle/Harness/macos/"
+cp "$source_dir/"{desktop.py,codex_terminal.py} "$bundle/Harness/macos/"
 cp "$root/Harness/"{serve.py,build_model.py,inspect-mcp.mjs,resolve_bambu_profiles.py} "$bundle/Harness/"
 cp -R "$root/Harness/studio/dist" "$bundle/Harness/studio/"
 cp "$root/scripts/init_workspace.py" "$bundle/scripts/"
@@ -61,6 +61,38 @@ uv pip install --python "$python" --target "$resources/Python/lib/python3.12/sit
 cp "$root/"{LICENSE.md,NOTICE.txt} "$notices/"
 cp "$stage/requirements.txt" "$notices/python-requirements.txt"
 cp "$root/Harness/studio/package-lock.json" "$notices/web-package-lock.json"
+
+# Build from the official, pinned CLI distribution. Keep the vendor-signed
+# CLI and command-line helpers intact. Voice resources are optional.
+codex_version=0.177.0
+case "$arch" in
+  arm64)
+    codex_target=aarch64-apple-darwin
+    codex_sha=6b3b461bb5f22ed40491b25ff20c5b46c7b9d51d78e53f018efcf235cdc193a1
+    ;;
+  x86_64)
+    codex_target=x86_64-apple-darwin
+    codex_sha=9004701c169b1c0805dd1d2647c55010e837668ad0f83d9c0dfcf6f2288e793
+    ;;
+  *) print -u2 "Unsupported Codex build architecture: $arch"; exit 1 ;;
+esac
+codex_filename="codex-package-$codex_target.tar.gz"
+codex_release="https://github.com/openai/codex/releases/download/rust-v$codex_version"
+codex_archive="$root/Runtime/codex-runtime/$codex_filename"
+if [[ ! -f "$codex_archive" ]]; then
+  codex_archive="$stage/$codex_filename"
+  curl -fsSL --retry 2 "$codex_release/$codex_filename" -o "$codex_archive"
+fi
+printf '%s  %s\n' "$codex_sha" "$codex_archive" | shasum -a 256 -c -
+mkdir -p "$resources/Codex" "$notices/Codex"
+tar -xzf "$codex_archive" -C "$resources/Codex" bin codex-path codex-package.json
+curl -fsSL --retry 2 "https://raw.githubusercontent.com/openai/codex/rust-v$codex_version/LICENSE" -o "$notices/Codex/LICENSE"
+for notice in COPYING LICENSE-MIT UNLICENSE; do
+  curl -fsSL --retry 2 "https://raw.githubusercontent.com/BurntSushi/ripgrep/16.0.0/$notice" -o "$notices/Codex/ripgrep-$notice"
+done
+printf 'OpenAI Codex CLI %s\n%s/%s\nSHA-256 %s\n' "$codex_version" "$codex_release" "$codex_filename" "$codex_sha" > "$notices/Codex/SOURCE"
+test "$("$resources/Codex/bin/codex" --version)" = "codex-cli $codex_version"
+
 node --input-type=module - "$root/Harness/studio" "$notices/web" <<'JS'
 import {cpSync, existsSync, mkdirSync, readdirSync, readFileSync} from 'node:fs';
 import {join} from 'node:path';

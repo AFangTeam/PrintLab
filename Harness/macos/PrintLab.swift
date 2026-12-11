@@ -74,6 +74,7 @@ final class BundledWorkbench {
 final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var web: WKWebView!
+    private var codexConsole: CodexConsole?
     private let bundled = BundledWorkbench()
     private var baseURL: URL? {
         if let bundled { return bundled.baseURL }
@@ -89,13 +90,19 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
 
     private func injectLanguage(_ controller: WKUserContentController) {
         controller.removeAllUserScripts()
-        controller.addUserScript(WKUserScript(source: "window.printlabLanguage = '\(language)'",
+        let availability = codexConsole != nil ? "true" : "false"
+        let script = "window.printlabLanguage = '\(language)'; window.printlabCodex = \(availability)"
+        controller.addUserScript(WKUserScript(source: script,
                                              injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "printlabLanguage", message.frameInfo.isMainFrame,
-              let url = message.frameInfo.request.url, internalURL(url),
+        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, internalURL(url) else { return }
+        if message.name == "printlabCodex" {
+            if let action = message.body as? [String: Any] { codexConsole?.receive(action) }
+            return
+        }
+        guard message.name == "printlabLanguage",
               let next = message.body as? String, ["en", "zh-CN"].contains(next), next != language else { return }
         UserDefaults.standard.set(next, forKey: languageKey)
         injectLanguage(userContentController)
@@ -103,11 +110,19 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let bundled {
+            codexConsole = CodexConsole(workspace: bundled.workspace) { [weak self] event in
+                self?.web?.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('printlab:codex', {detail: event}))",
+                                               arguments: ["event": event], in: nil, in: .page,
+                                               completionHandler: nil)
+            }
+        }
         setupMenus()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         injectLanguage(config.userContentController)
         config.userContentController.add(self, name: "printlabLanguage")
+        if codexConsole != nil { config.userContentController.add(self, name: "printlabCodex") }
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -147,6 +162,12 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
             let item=view.addItem(withTitle:pair.0,action:#selector(goToSection(_:)),keyEquivalent:String(index+1))
             item.representedObject=pair.1;item.target=self
         }
+        if codexConsole != nil {
+            let terminal = view.addItem(withTitle: localized("Codex Terminal", "Codex 终端"),
+                                        action: #selector(goToSection(_:)), keyEquivalent: "6")
+            terminal.representedObject = "codex"
+            terminal.target = self
+        }
         view.addItem(.separator())
         let reload=view.addItem(withTitle:localized("Reload", "重新载入"),action:#selector(reload),keyEquivalent:"r");reload.target=self
         let browser=view.addItem(withTitle:localized("Open in Browser", "在浏览器中打开"),action:#selector(openInBrowser),keyEquivalent:"");browser.target=self
@@ -177,11 +198,12 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
             NSWorkspace.shared.open(baseURL)
         }
     }
-    @objc private func openWorkspace() {
+    private var workspaceURL: URL {
         let checkout = Bundle.main.object(forInfoDictionaryKey: "PrintLabWorkspace") as? String
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("PrintLab").path
-        NSWorkspace.shared.open(bundled?.workspace ?? URL(fileURLWithPath: checkout, isDirectory: true))
+        return bundled?.workspace ?? URL(fileURLWithPath: checkout, isDirectory: true)
     }
+    @objc private func openWorkspace() { NSWorkspace.shared.open(workspaceURL) }
 
     private func startExistingService(_ label:String) {
         let proc=Process();proc.executableURL=URL(fileURLWithPath:"/bin/launchctl")
@@ -283,13 +305,19 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}
     func applicationWillTerminate(_ notification: Notification) {
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "printlabLanguage")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "printlabCodex")
+        codexConsole?.stop()
         bundled?.stop()
     }
 }
-MainActor.assumeIsolated {
-    let application=NSApplication.shared
-    application.setActivationPolicy(.regular)
-    let delegate=PrintLabDelegate()
-    application.delegate=delegate
-    application.run()
+@main
+enum PrintLabApp {
+    @MainActor
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.regular)
+        let delegate = PrintLabDelegate()
+        application.delegate = delegate
+        application.run()
+    }
 }

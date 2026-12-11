@@ -19,6 +19,36 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def verify_codex_terminal(browser, base):
+    page = browser.new_page()
+    try:
+        page.add_init_script("""
+            window.printlabCodex = true;
+            window.codexActions = [];
+            window.webkit = {messageHandlers: {printlabCodex: {
+                postMessage: ({id, action}) => {
+                    window.codexActions.push(action);
+                    const send = event => window.dispatchEvent(new CustomEvent('printlab:codex',
+                        {detail: {id, action, ...event}}));
+                    if (action === 'status') queueMicrotask(() => send({type: 'result', state: 'signed-out'}));
+                    if (action === 'login') queueMicrotask(() => send({type: 'result', state: 'connected'}));
+                    if (action === 'terminal') queueMicrotask(() => send({type: 'output', data: btoa('Codex ready')}));
+                },
+            }}};
+        """)
+        page.goto(base)
+        page.get_by_role('link', name='Codex Terminal', exact=True).click()
+        page.get_by_role('button', name='Sign in with ChatGPT', exact=True).click()
+        expect(page.get_by_role('status')).to_contain_text('Codex is using this PrintLab workspace')
+        expect(page.locator('.xterm-rows')).to_contain_text('Codex ready')
+        page.get_by_role('link', name='Overview', exact=True).click()
+        page.get_by_role('link', name='Codex Terminal', exact=True).click()
+        expect(page.locator('.xterm-rows')).to_contain_text('Codex ready')
+        assert page.evaluate("window.codexActions.filter(action => action === 'terminal').length") == 1
+    finally:
+        page.close()
+
+
 def verify_project_deletion(page, base, workspace, project, sibling, output):
     def directory(item):
         return workspace / 'Project' / f"{item['id']}-{item['slug']}"
@@ -225,6 +255,7 @@ def main():
                 page.get_by_role('heading', name='Projects', exact=True).wait_for()
                 page.screenshot(path=str(output / 'projects-mobile.png'), full_page=True, animations='disabled')
                 assert failures == [], failures
+                verify_codex_terminal(browser, base)
                 browser.close()
             result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
                       'pages': checked, 'unicode_project': True, 'recovered_preview_images': 3, 'browser_errors': failures,
