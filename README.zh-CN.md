@@ -58,7 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南](docs/WINDOWS.md)。
 
-工作台界面目前为中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
+可在工作台工具栏选择英语或简体中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
 
 ## 这支队伍怎样配合
 
@@ -70,7 +70,7 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 
 ## 工作台里有什么
 
-- 在项目图册查看模型和设计版本。打开项目，点击 **删除项目**，核对名称和编号后点 **永久删除**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
+- 在项目图册查看模型和设计版本。打开项目，点击 **Delete project**，核对名称和编号后点 **Delete permanently**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
 - Bambuddy 提供的设备、材料与已捕获打印历史。
 - 灵感收藏、个人偏好和每轮选图记录。
 - 跨项目配件清单、库存与采购记录。

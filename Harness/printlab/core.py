@@ -285,13 +285,13 @@ def new_project(name, kind="functional", brief="", summary_text=""):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8")
         if not (p / "brief.md").exists():
-            (p / "brief.md").write_text(f"# {name}\n\n待补充：用途、实测尺寸、材料与完成标准。\n", encoding="utf-8")
+            (p / "brief.md").write_text(f"# {name}\n\nRecord the intended use, measured dimensions, materials, and acceptance criteria.\n", encoding="utf-8")
         if brief:
             with (p / "brief.md").open("a") as f:
-                f.write("\n## 初始需求\n\n" + brief + "\n")
+                f.write("\n## Initial Requirements\n\n" + brief + "\n")
         if not (p / "decisions.md").exists():
-            (p / "decisions.md").write_text("# 已确认决定\n\n尚无设计或打印批准。\n", encoding="utf-8")
-        (p / "Sessions" / "handoff.md").write_text("# 接手\n\n已建立项目。尚未建模、切片或批准打印。下一步：补齐需求。\n", encoding="utf-8")
+            (p / "decisions.md").write_text("# Confirmed Decisions\n\nDesign and print approvals are pending.\n", encoding="utf-8")
+        (p / "Sessions" / "handoff.md").write_text("# Initial Handoff\n\nProject created. Confirm the requirements before modeling, slicing, and requesting print approval.\n", encoding="utf-8")
         choice_example = template / "Review/taste-choice.example.json"
         if choice_example.is_file():
             write_json(p / "Review/taste-choice.example.json", read_json(safe_path(template, "Review/taste-choice.example.json")))
@@ -469,20 +469,20 @@ def print_configuration_issues(job):
     from . import machine_profiles
     issues = []
     if job.get("printer_id") is None:
-        issues.append("未绑定实际打印机")
+        issues.append("Bind the job to the physical printer.")
     mapping = job.get("mapping", {})
     if mapping.get("routing_verified") is not True or not mapping.get("ams_mapping") or not mapping.get("extruder_mapping"):
-        issues.append("实际耗材和挤出机路线尚未核验")
+        issues.append("Verify the actual filament and extruder mapping.")
     if not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (mapping.get("fts_installed") is not False or fts_declaration() is not False):
-        issues.append("直连路线需绑定用户明确确认的无 FTS 配置")
+        issues.append("The direct route requires an explicit confirmation that FTS is absent.")
     card = read_json(ROOT / 'Library/Devices/X2D/device.json', {})
     model = card.get('user_confirmed', {}).get('model') or card.get('model')
     if model and job.get('sliced_printer_model') and machine_profiles.model_id(model) != machine_profiles.model_id(job['sliced_printer_model']):
-        issues.append('切片机型与已选设备档案不一致')
+        issues.append('The printer model in the slice differs from the selected device.')
     if not job.get("requested_bed_type"):
-        issues.append("未明确确认实际打印板；切片中的板型仅为试算配置")
+        issues.append("Confirm the physical build plate. The plate type in the slice is provisional.")
     elif job.get("curr_bed_type") != job["requested_bed_type"]:
-        issues.append("切片板型与明确指定的打印板不一致")
+        issues.append("The slice plate type differs from the confirmed build plate.")
     return issues
 
 
@@ -830,7 +830,7 @@ def review(pid, note, outcome):
             if not any(j.get("state") == "awaiting_physical_review" and j.get("revision") == data.get("current_revision") for j in jobs):
                 raise WorkflowError("A confirmed completed print of the current revision is required before physical acceptance")
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
-        (p / "Review" / f"{stamp}.md").write_text(f"# 实物复盘\n\n日期：{now()}\n结果：{outcome}\n\n{note}\n", encoding="utf-8")
+        (p / "Review" / f"{stamp}.md").write_text(f"# Physical Review\n\nDate: {now()}\nOutcome: {outcome}\n\n{note}\n", encoding="utf-8")
         data.update(status="completed" if outcome == "passed" else "needs_changes", updated_at=now())
         write_json(p / "project.json", data)
         return {"project_id": pid, "outcome": outcome}
@@ -844,7 +844,7 @@ def handoff(pid, note):
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
         path = p / "Sessions" / f"{stamp}.md"
         with path.open("x", encoding="utf-8") as f:
-            f.write(f"# 会话交接\n\n{now()}\n\n{note}\n")
+            f.write(f"# Session Handoff\n\n{now()}\n\n{note}\n")
             f.flush()
             os.fsync(f.fileno())
         project = read_json(p / "project.json")
@@ -870,7 +870,7 @@ def library():
                         title = first[0][2:]
                 rows.append({"path": rel, "title": title, "category": "/".join(p.relative_to(ROOT).parts[:3]), "url": "/api/documents/" + quote(rel, safe="/")})
     card = ROOT / "Library/Devices/X2D/installed.md"
-    return {"documents": rows, "device_card": card.read_text(encoding="utf-8") if card.exists() else "本机配置尚未核验。"}
+    return {"documents": rows, "device_card": card.read_text(encoding="utf-8") if card.exists() else "Local printer configuration is unverified."}
 
 
 def doctor():

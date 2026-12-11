@@ -10,8 +10,12 @@ from . import bambuddy, core, workspace
 
 
 STATE = 'Context/onboarding.json'
-ROLES = {'sarah': ('Sarah · 3D 打印顾问', '设备、材料、打印问题与制作建议'),
-         'mike': ('Mike · 工作流设计师', '工具连接、工作习惯、工作台与流程改进')}
+ROLES = {'sarah': ('Sarah · 3D Printing Advisor', 'printers, materials, troubleshooting, and print advice'),
+         'mike': ('Mike · Workflow Designer', 'tool integration, work habits, workbench maintenance, and workflow improvements')}
+LEGACY_ROLE_TITLES = {
+    'sarah': 'Sarah · 3D 打印顾问',
+    'mike': 'Mike · 工作流设计师',
+}
 CAPABILITIES = {'local_files', 'terminal', 'chat_create', 'chat_read', 'desktop_control',
                 'image_generation', 'cad_viewer'}
 
@@ -81,13 +85,13 @@ def _role(role):
 
 def role_prompt(role, request_id):
     title, duties = ROLES[role]
-    return (f'你是{title}。共同工作空间为 {core.ROOT}。职责为{duties}。'
-            '先读取这个工作空间的 AGENTS.md，使用实际 CLI 执行 context，读取设备、材料、'
-            '用户偏好、经验与已有项目。首次回复请介绍职责，列出真实读到的配置、尚缺信息及一项下一步。'
-            '沿用初始会话已经收集的答案，避免重复访谈。每次接手作品都先按稳定项目 ID 读取 context，'
-            '收尾保存交接。事实、经验或偏好更新使用 workspace 命令的版本检查，保留用户原话与来源。'
-            '设置和设计不能触发实体打印，具体打印仍经共同批准与发送入口。'
-            f'本次角色建立标识为 {request_id}，恢复时用它核对已有聊天，避免重复创建。')
+    return (f'You are {title}. The shared workspace is {core.ROOT}. You cover {duties}. '
+            'Read AGENTS.md in this workspace and run printlab context to check printers, materials, '
+            'preferences, lessons, and existing projects. In your first reply, introduce your role and list the configuration you actually verified, what is still missing, and one next step. '
+            'Reuse the answers collected during setup. Use the stable project ID to read context before taking over a project, '
+            'and save a handoff when you finish. Use version checks on workspace commands when updating facts, lessons, or preferences. Preserve the original statements and sources. '
+            'Setup and design are separate from printing. Use the shared approval and submission workflow for each print job. '
+            f'Role creation ID: {request_id}. Use it to identify the existing chat when resuming.')
 
 
 def reserve_role(role, request_id, expected):
@@ -247,22 +251,25 @@ def view(device=None, inventory=None):
                                    and binding.get('bambuddy_url') == cfg['bambuddy_url'])
     questions = []
     if core.config().get('printer_id') is None:
-        questions.append({'id': 'printer', 'text': '你使用哪些打印机？请选择这次要连接的一台。'})
-    for key, text in [('cloud_needs', '你现在怎样使用 Handy 和 Studio？有哪些连接方式需要保留？'),
-                      ('additional_materials', '除了已装载和已登记的耗材，你还有哪些材料？'),
-                      ('usage_goals', '你主要想制作什么，最重视哪些使用效果？')]:
+        questions.append({'id': 'printer', 'text': 'Which printers do you use, and which one should PrintLab connect to?'})
+    for key, text in [('cloud_needs', 'How do you use Handy and Studio? Which connection methods do you need to keep?'),
+                      ('additional_materials', 'What filament do you have besides the loaded and registered spools?'),
+                      ('usage_goals', 'What do you want to make, and what matters most when using it?')]:
         if key not in value['answers']:
             questions.append({'id': key, 'text': text})
     roles = [{**{'role': role, 'title': title, 'status': 'pending'}, **value['roles'].get(role, {})}
              for role, (title, _) in ROLES.items()]
+    for role in roles:
+        if role['title'] == LEGACY_ROLE_TITLES[role['role']]:
+            role['title'] = ROLES[role['role']][0]
     next_actions = []
     if questions:
-        next_actions.append({'kind': 'interview', 'text': '由首次配置会话补齐真实缺项', 'questions': questions})
+        next_actions.append({'kind': 'interview', 'text': 'Collect the missing setup information in your first chat.', 'questions': questions})
     for role in roles:
         if role['status'] != 'introduced':
-            next_actions.append({'kind': 'role', 'role': role['role'], 'text': f"完成 {role['title']} 的创建与首次介绍"})
+            next_actions.append({'kind': 'role', 'role': role['role'], 'text': f"Create the {role['title']} role chat and record its introduction."})
     if card.get('verification_status') != 'connected_readonly' or not selected_device_matches:
-        next_actions.append({'kind': 'device', 'text': '核对设备身份、打印板、喷嘴与实际供料连接'})
+        next_actions.append({'kind': 'device', 'text': 'Verify the printer identity, build plate, nozzle, and active filament feed.'})
     return {**value, 'workspace': str(core.ROOT), 'platform': platform.system(), 'roles': roles,
             'questions': questions, 'next_actions': next_actions,
             'device_card': card, 'device': device, 'inventory': inventory,

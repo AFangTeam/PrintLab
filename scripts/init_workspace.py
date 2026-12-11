@@ -20,33 +20,35 @@ def write_new(path, value, private=False):
     return True
 
 
-def main():
+def main(root=None, *, quiet=False):
+    root = ROOT if root is None else root
     for folder in ('Project', 'Runtime/private', 'Runtime/logs', 'Library/Devices/X2D',
                    'Library/Materials', 'Library/References', 'Library/Shopping',
                    'Library/Taste/Selections', 'Library/Prepared', 'Context'):
-        (ROOT / folder).mkdir(parents=True, exist_ok=True)
-    protect_directory(ROOT / 'Runtime/private')
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    protect_directory(root / 'Runtime/private')
     for name in ('profile.md', 'taste.md', 'agent-policy.json', 'team.md'):
-        destination = ROOT / 'Context' / name
+        destination = root / 'Context' / name
         if not destination.exists():
             with destination.open('x', encoding='utf-8') as stream:
-                stream.write((ROOT / 'config' / (name + '.example')).read_text(encoding="utf-8").replace('{{workspace_root}}', str(ROOT)))
-    write_new(ROOT / 'Runtime/config.json', {
+                stream.write((root / 'config' / (name + '.example')).read_text(encoding="utf-8").replace('{{workspace_root}}', str(root)))
+    write_new(root / 'Runtime/config.json', {
         'bambuddy_url': 'http://127.0.0.1:8017', 'printer_id': None,
-        'cad_python': str(venv_python(ROOT / 'Runtime/venv')),
+        'cad_python': str(venv_python(root / 'Runtime/venv')),
         **tool_defaults(),
         'studio_printer_name': None, 'tailscale_ip': None,
     })
-    write_new(ROOT / 'Runtime/private/bambuddy.json', {'read_api_key': '', 'write_api_key': ''}, private=True)
-    write_new(ROOT / 'Library/Devices/X2D/device.json', {
+    write_new(root / 'Runtime/private/bambuddy.json', {'read_api_key': '', 'write_api_key': ''}, private=True)
+    write_new(root / 'Library/Devices/X2D/device.json', {
         'schema_version': 1, 'name': '待配置的拓竹打印机', 'model': None,
         'verification_status': 'unconfigured', 'user_confirmed': {},
         'installed': {}, 'unverified': ['机型、喷嘴、打印板、供料连接与材料待核对'],
     })
-    installed = ROOT / 'Library/Devices/X2D/installed.md'
+    installed = root / 'Library/Devices/X2D/installed.md'
     if not installed.exists():
         installed.write_text('# 本机设备\n\n尚未连接。按 docs/SETUP.md 核对设备与耗材。\n', encoding="utf-8")
-    print('工作空间已初始化，现有配置与项目已保留。')
+    if not quiet:
+        print('工作空间已初始化，现有配置与项目已保留。')
 
 
 if __name__ == '__main__':

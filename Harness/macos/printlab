@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+resources=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+workspace=${PRINTLAB_DESKTOP_WORKSPACE:-"$HOME/Library/Application Support/PrintLab/Workspace"}
+exec "$resources/Python/bin/python3.12" -I -B \
+  "$resources/Workbench/Harness/macos/desktop.py" cli "$workspace" "$@"

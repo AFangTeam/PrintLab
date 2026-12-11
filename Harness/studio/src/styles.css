@@ -52,3 +52,6 @@ html:has(.delete-project-dialog:modal) {overflow: hidden}
   .project-actions .updated-note {display: none}
   .project-actions .button {padding-inline: 12px}
 }
+
+.language-select{max-width:7.5rem;padding:5px 4px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);font-size:12px}
+@media(max-width:420px){.topbar .local-badge{display:none}}

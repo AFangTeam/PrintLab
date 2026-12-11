@@ -21,7 +21,7 @@ PREPARED_STATES = {'awaiting_approval', 'approved'}
 def _registry():
     value = core.read_json(core.ROOT / REGISTRY, {'schema_version': 1, 'items': []})
     if not isinstance(value, dict) or value.get('schema_version') != 1 or not isinstance(value.get('items'), list):
-        raise core.WorkflowError('待打印清单格式损坏，请先修复清单')
+        raise core.WorkflowError('The prepared print list is invalid. Repair it before continuing.')
     return value
 
 
@@ -37,12 +37,12 @@ def _number(value):
 
 def slot_label(slot):
     if slot == 254:
-        return '左主外挂'
+        return 'Left main external spool'
     if slot == 255:
-        return '右辅外挂'
+        return 'Right auxiliary external spool'
     if type(slot) is int and 0 <= slot < 104:
         return f'{chr(65 + slot // 4)}{slot % 4 + 1}'
-    return '槽位待核实'
+    return 'Slot unverified'
 
 
 def _url(pid, relative):
@@ -58,21 +58,21 @@ def _slice_info(jd, job):
     plates = [p for p in root.findall('.//plate') if any(
         m.get('key') == 'index' and m.get('value') == str(job.get('plate', 1)) for m in p.findall('metadata'))]
     if len(plates) != 1:
-        raise core.WorkflowError('切片缺少唯一板号')
+        raise core.WorkflowError('The slice is missing a unique plate number.')
     plate = plates[0]
     meta = {m.get('key'): m.get('value') for m in plate.findall('metadata')}
     rows = [dict(f.attrib) for f in plate.findall('.//filament')]
     ids = [int(row['id']) for row in rows]
     if not rows or len(set(ids)) != len(ids) or any(i < 1 for i in ids):
-        raise core.WorkflowError('切片材料编号缺失或重复')
+        raise core.WorkflowError('The slice has missing or duplicate filament IDs.')
     for row in rows:
         row['id'] = int(row['id'])
         row['used_g'] = _number(row.get('used_g'))
         if row['used_g'] is None or row['used_g'] < 0:
-            raise core.WorkflowError('切片缺少每种材料的用量，不能核验剩料')
+            raise core.WorkflowError('Filament usage by material is missing from the slice. Remaining filament cannot be checked.')
     total = _number(meta.get('weight'))
     if total is None or total <= 0 or abs(sum(r['used_g'] for r in rows) - total) > max(.1, total * .001):
-        raise core.WorkflowError('分材料用量与本盘总用量不一致，需重新检查切片')
+        raise core.WorkflowError('Filament usage by material differs from the plate total. Check the slice again.')
     return settings, rows, meta
 
 
@@ -84,9 +84,9 @@ def _bindings(job, rows):
     if (not slots or len(slots) != len(extruders) or len(ids) != len(slots)
             or any(type(i) is not int or i < 1 for i in ids) or len(set(ids)) != len(ids)
             or any(type(s) is not int or s < 0 for s in slots)):
-        raise core.WorkflowError('材料和喷嘴映射不完整')
+        raise core.WorkflowError('Filament and nozzle mapping is incomplete.')
     if set(ids) != {r['id'] for r in rows}:
-        raise core.WorkflowError('任务材料编号与本盘实际使用编号不一致')
+        raise core.WorkflowError('The job filament IDs differ from the plate filament IDs.')
     by_id = {r['id']: r for r in rows}
     result = []
     for index, fid in enumerate(ids):
@@ -109,7 +109,7 @@ def _entry(pid, jid):
     pid = core.read_json(core.project_path(pid) / 'project.json')['id']
     matches = [r for r in _registry()['items'] if r.get('project_id') == pid and r.get('job_id') == jid and r.get('active', True)]
     if len(matches) != 1:
-        raise core.WorkflowError('此任务尚未加入待打印清单，或已移出')
+        raise core.WorkflowError('This job is missing from the prepared print list.')
     return matches[0]
 
 
@@ -121,11 +121,11 @@ def register(pid, jid, *, title=None, parts=None, note=None):
     from . import ingest
     ingest.require_preview(p, job.get('revision'))
     if job.get('project_id') != pid or job.get('id') != jid:
-        raise core.WorkflowError('任务身份不匹配')
+        raise core.WorkflowError('Job identity does not match.')
     if job.get('state') not in PREPARED_STATES or (jd / 'dispatch.json').exists():
-        raise core.WorkflowError('只能加入尚未发送的已切片任务；不得重复打印旧回执')
+        raise core.WorkflowError('Only unsent, sliced jobs can be added to the prepared list.')
     if job.get('trial_only') or core.print_configuration_issues(job):
-        raise core.WorkflowError('试切片或配置不完整的任务不能加入待打印清单')
+        raise core.WorkflowError('Complete the setup and create a final slice before adding this job.')
     registration_issue = None
     if core.read_json(p / 'project.json').get('current_revision') != job.get('revision'):
         # A shelf is an inventory of intended work, not a release gate. Preserve
@@ -133,27 +133,27 @@ def register(pid, jid, *, title=None, parts=None, note=None):
         # project revision or inventing a valid current dispatch fingerprint.
         core.validate_3mf(jd / job['artifact'], job.get('plate', 1))
         if core.revision_files(p, job['revision']) != job['source_hashes']:
-            raise core.WorkflowError('旧版本源文件已变化，不能登记原打印包')
+            raise core.WorkflowError('The revision source files changed. Prepare a new print package.')
         for group in ('profile_hashes', 'input_hashes'):
             for rel, expected in job.get(group, {}).items():
                 if group == 'input_hashes' and not rel.startswith('Input/'):
-                    raise core.WorkflowError('受控切片输入路径不正确')
+                    raise core.WorkflowError('The slice input path is invalid.')
                 if core.digest(core.safe_path(jd, rel)) != expected:
-                    raise core.WorkflowError('旧打印包的配置或输入已变化')
+                    raise core.WorkflowError('The older print package configuration or inputs have changed.')
         if core.digest(core.safe_path(jd, job['artifact'])) != job.get('artifact_sha256'):
-            raise core.WorkflowError('旧版本切片已变化，不能登记原打印包')
+            raise core.WorkflowError('The older slice has changed. Prepare a new print package.')
         fingerprint = None
-        registration_issue = '项目已有新版本；已保留此配件的旧打印包，打印前须重新准备并核验'
+        registration_issue = 'This project has a newer revision. The old package was retained. Prepare and verify the print again before starting.'
     else:
         fingerprint = core.job_fingerprint(p, jd, job)
     _settings, rows, _meta = _slice_info(jd, job)
     _bindings(job, rows)
     if title is not None and (not isinstance(title, str) or not 1 <= len(title.strip()) <= 160):
-        raise core.WorkflowError('请输入简短的配件名称')
+        raise core.WorkflowError('Enter a short part name.')
     if parts is not None and (not isinstance(parts, list) or len(parts) > 50 or any(not isinstance(x, str) or not x.strip() or len(x) > 160 for x in parts)):
-        raise core.WorkflowError('配件列表格式不正确')
+        raise core.WorkflowError('Parts list format is invalid.')
     if note is not None and (not isinstance(note, str) or len(note) > 1000):
-        raise core.WorkflowError('备注过长')
+        raise core.WorkflowError('The note is too long.')
     with core.lock('prepared-catalogue'):
         core.project_path(pid)
         data = _registry()
@@ -176,14 +176,14 @@ def card(entry):
     """Cheap shelf card. Does not claim that live conditions are ready."""
     pid, jid = entry['project_id'], entry['job_id']
     base = {k: entry.get(k) for k in ('project_id', 'job_id', 'revision', 'title', 'parts', 'note', 'created_at', 'updated_at', 'registration_issue')}
-    base.update(automatic_start=False, live_checked=False, state='prepared', state_label='待核验', print_authorized=False)
+    base.update(automatic_start=False, live_checked=False, state='prepared', state_label='Checks pending', print_authorized=False)
     try:
         p, jd = core.project_path(pid), core.job_path(pid, jid)
         job = core.read_json(jd / 'job.json')
         if job.get('state') not in PREPARED_STATES or (jd / 'dispatch.json').exists():
-            base.update(state=job.get('state', 'unavailable'), state_label='已发起或已归档')
+            base.update(state=job.get('state', 'unavailable'), state_label='Submitted or archived')
         if core.read_json(p / 'project.json').get('current_revision') != job.get('revision'):
-            base.update(state='stale', state_label='版本已更新，需重新核验')
+            base.update(state='stale', state_label='Revision changed. Run the checks again.')
         settings, rows, meta = _slice_info(jd, job)
         base['materials'] = _bindings(job, rows)
         base['estimates'] = {'prediction_seconds': _number(meta.get('prediction')), 'weight_grams': _number(meta.get('weight')), 'kind': 'slicer_estimate'}
@@ -199,7 +199,7 @@ def card(entry):
             except core.WorkflowError:
                 base[key] = None
     except (core.WorkflowError, ValueError, KeyError, TypeError, OSError, ET.ParseError, zipfile.BadZipFile):
-        base.update(state='unavailable', state_label='文件或材料记录不可用', materials=[])
+        base.update(state='unavailable', state_label='File or filament records unavailable', materials=[])
     return base
 
 
@@ -276,11 +276,11 @@ def quantity_checks(bindings, status, assignments, spools):
                    reported_remaining_percent=percent, label_weight_grams=label_weight,
                    estimated_available_grams=round(estimate, 2) if estimate is not None else None,
                    sufficient=sufficient, quantity_basis='device_percent_times_matched_spool_label' if estimate is not None else 'unknown',
-                   message='按设备余量估计足够，已留余量' if sufficient else '剩料不足' if estimate is not None else '余量或当前料卷身份未知，不能确认足够',
+                   message='Printer estimate covers the required amount and reserve.' if sufficient else 'Insufficient filament.' if estimate is not None else 'Verify the spool identity and quantity before printing.',
                    measured=False, inventory_id=sid if match else None)
         if sid is not None and match:
             if sid in seen_spools:
-                row.update(sufficient=False, message='同一料卷被分配到多个物理槽位，需核对库存绑定')
+                row.update(sufficient=False, message='One spool is assigned to several slots. Verify the inventory assignments.')
                 seen_spools[sid].update(sufficient=False, message=row['message'])
             seen_spools[sid] = row
         result.append(row)
@@ -306,20 +306,20 @@ def check(pid, jid, *, client=None, inspector=None):
             return None
     def integrity():
         if job.get('project_id') != entry['project_id'] or job.get('id') != jid or job.get('state') not in PREPARED_STATES or (jd / 'dispatch.json').exists():
-            raise core.WorkflowError('不可重复发送')
+            raise core.WorkflowError('This job has already been sent or attempted.')
         if job.get('trial_only') or core.print_configuration_issues(job):
-            raise core.WorkflowError('配置未完成')
+            raise core.WorkflowError('Setup is incomplete.')
         fp = core.job_fingerprint(p, jd, job)
         if fp != entry['fingerprint'] or job.get('artifact_sha256') != entry['artifact_sha256']:
-            raise core.WorkflowError('已登记打印包发生变化')
+            raise core.WorkflowError('The registered print package has changed.')
         return fp
-    fingerprint = probe('files', '版本与打印文件', integrity, '版本、切片、配置和登记指纹一致', '文件、版本、配置已变化或此任务已尝试发送，请重新准备')
+    fingerprint = probe('files', 'Revision and print file', integrity, 'Revision, slice, configuration, and registered fingerprint match.', 'File, revision, or configuration changed, or a send was already attempted. Prepare the job again.')
     def design_check():
         result = design.check(entry['project_id'], 'release', job['revision'])
         if result.get('status') not in {'passed', 'not_configured'}:
-            raise core.WorkflowError('设计放行未通过')
+            raise core.WorkflowError('Design release checks failed.')
         return True
-    probe('design', '设计与模型检查', design_check, '模型已通过项目的放行检查', '当前模型的放行记录缺失或不匹配')
+    probe('design', 'Design and model checks', design_check, 'The model passed the project release checks.', 'The current model has no matching release record.')
     def file_checks():
         nonlocal settings, bindings
         # An outdated project revision still has useful immutable slice and
@@ -327,35 +327,35 @@ def check(pid, jid, *, client=None, inspector=None):
         # never let that independence turn a failed fingerprint into readiness.
         artifact = core.safe_path(jd, job['artifact'])
         if core.digest(artifact) != job.get('artifact_sha256') or job.get('artifact_sha256') != entry.get('artifact_sha256'):
-            raise core.WorkflowError('已登记切片发生变化')
+            raise core.WorkflowError('The registered slice has changed.')
         settings, rows, _meta = _slice_info(jd, job)
         bindings = _bindings(job, rows)
         slicer_guard.assert_safe_archive(artifact, job.get('plate', 1))
         value = (inspector or native.run_client)(jd, job, 'inspect')
         if not value or value.get('ok') is not True or value.get('executed') is not False:
-            raise core.WorkflowError('独立刀路检查失败')
+            raise core.WorkflowError('Independent toolpath inspection failed.')
         return value
-    inspection = probe('gcode', '刀路与启动指令', file_checks, '刀路、载料和温度指令检查通过', '刀路、启动指令或用料数据未通过检查')
+    inspection = probe('gcode', 'Toolpath and startup commands', file_checks, 'Toolpath, loading, and temperature commands passed inspection.', 'Toolpath, startup commands, or filament usage data failed inspection.')
     own_client = client is None
     try:
         client = client or bambuddy.Client()
         def read_status():
             value = client.get(f"printers/{job['printer_id']}/status")
             if not isinstance(value, dict):
-                raise core.WorkflowError('设备返回格式不正确')
+                raise core.WorkflowError('Printer response format is invalid.')
             return value
-        status = probe('connection', '实时设备连接', read_status, '已读取设备实时状态', '无法读取打印机实时状态')
+        status = probe('connection', 'Live printer connection', read_status, 'Live printer status loaded.', 'Live printer status could not be loaded.')
         if isinstance(status, dict):
             age = bambuddy.telemetry_age(status)
             fresh = status.get('connected') is True and age is not None and -5 <= age <= 30
-            record('freshness', '状态新鲜度', fresh, '设备已连接，AMS报告在30秒内', '设备离线，或状态超过30秒/时间未知')
-            record('identity', '目标设备', status.get('id') == job.get('printer_id'), '设备编号与打印包一致', '设备编号不匹配，不能打印')
-            record('idle', '设备空闲', status.get('state') in {'IDLE', 'FINISH'}, '设备空闲或已结束上一盘', '设备正在工作、暂停或故障中，请等待或处理')
-            record('diagnostics', '设备故障', not status.get('hms_errors'), '没有活动故障报告', '设备有活动故障，请先处理')
+            record('freshness', 'Telemetry freshness', fresh, 'Printer connected. AMS data is less than 30 seconds old.', 'Printer offline, data over 30 seconds old, or timestamp unavailable.')
+            record('identity', 'Target printer', status.get('id') == job.get('printer_id'), 'Printer ID matches the print package.', 'Printer ID differs from the print package.')
+            record('idle', 'Printer readiness', status.get('state') in {'IDLE', 'FINISH'}, 'The printer is idle or finished the previous plate.', 'The printer is busy, paused, or reporting a fault.')
+            record('diagnostics', 'Printer faults', not status.get('hms_errors'), 'No active faults reported.', 'Resolve the active printer fault before printing.')
             temps = status.get('temperatures')
             quiet = (isinstance(temps, dict) and all(k in temps for k in ('bed_target', 'nozzle_target'))
                      and all(_number(v) == 0 for k, v in temps.items() if k.endswith('_target')))
-            record('heaters', '加热与其他作业', quiet, '没有正在执行的加热目标', '设备正在加热，或加热状态未知')
+            record('heaters', 'Heating and other jobs', quiet, 'No active heating targets.', 'The printer is heating or heater status is unknown.')
             if bindings and fresh:
                 def route():
                     # FINISH is conditionally usable only after later explicit plate confirmation.
@@ -365,7 +365,7 @@ def check(pid, jid, *, client=None, inspector=None):
                     bambuddy.validate_slice_route(jd, job, status)
                     bambuddy.validate_native_filaments(status, job['mapping'])
                     return True
-                probe('route', '颜色、材料与供料路线', route, '实际材料、颜色、槽位和喷嘴与切片一致', '材料、颜色或供料路线不符；换槽后须重新核对映射')
+                probe('route', 'Color, filament, and feed path', route, 'Loaded filament, color, slot, and nozzle match the slice.', 'Filament, color, or feed path differs from the slice. Check the mapping again after changing slots.')
                 expected = (inspection or {}).get('inspection', {}).get('nozzleDiameters')
                 actual = [_number(n.get('nozzle_diameter')) for n in status.get('nozzles', [])]
                 nozzle_ok = (isinstance(expected, list) and len(expected) == len(actual) and bool(actual)
@@ -381,31 +381,31 @@ def check(pid, jid, *, client=None, inspector=None):
                 actual_types = [{'HS01': 'hardened_steel', 'SS01': 'stainless_steel'}.get(n.get('nozzle_type')) for n in status.get('nozzles', [])]
                 nozzle_ok = (nozzle_ok and type_binding_ok and isinstance(expected_types, list)
                              and expected_types == actual_types and all(actual_types))
-                record('nozzles', '喷嘴规格', nozzle_ok, '实际喷嘴直径和类型与切片一致', '实际喷嘴规格未知或不符')
+                record('nozzles', 'Nozzle specifications', nozzle_ok, 'Nozzle diameter and type match the slice.', 'Nozzle specifications are unknown or differ from the slice.')
                 def quantity():
                     assignments, spools = client.get('inventory/assignments'), client.get('inventory/spools')
                     if not isinstance(assignments, list) or not isinstance(spools, list):
-                        raise core.WorkflowError('库存返回格式不正确')
+                        raise core.WorkflowError('Inventory response format is invalid.')
                     return quantity_checks(bindings, status, assignments, spools)
-                quantities = probe('inventory', '当前料卷身份', quantity, '已读取实际料卷绑定', '无法读取当前料卷绑定和卷重') or []
-                record('quantity', '耗材余量', bool(quantities) and all(q['sufficient'] for q in quantities), '各料位预计余量足够，已留10%且至少10克余量', '部分耗材不足或余量未知，请查看材料明细')
+                quantities = probe('inventory', 'Loaded spool assignments', quantity, 'Loaded spool assignments found.', 'Loaded spool assignments and spool weights are unavailable.') or []
+                record('quantity', 'Remaining filament', bool(quantities) and all(q['sufficient'] for q in quantities), 'Each slot has enough estimated filament, including a 10% reserve of at least 10 g.', 'Some spools have insufficient or unknown quantities. See filament details.')
             else:
-                record('route', '颜色、材料与供料路线', False, '', '文件或实时数据未通过，无法核验供料')
-                record('quantity', '耗材余量', False, '', '实时数据不足，无法核验余量')
+                record('route', 'Color, filament, and feed path', False, '', 'Verify the print file and live data before checking the feed path.')
+                record('quantity', 'Remaining filament', False, '', 'Live data is insufficient to verify remaining filament.')
             physical_plate = core.read_json(core.ROOT / 'Library/Devices/X2D/device.json', {}).get('user_confirmed', {}).get('build_plate_description')
-            record('plate_type', '打印板类型', physical_plate == job.get('requested_bed_type') == job.get('curr_bed_type'), '切片与已确认的打印板类型一致，仍需确认板面干净', '切片板型与当前设备卡不一致或未确认')
+            record('plate_type', 'Build plate type', physical_plate == job.get('requested_bed_type') == job.get('curr_bed_type'), 'The slice matches the confirmed plate type. Confirm the plate is clean.', 'The configured plate type is unconfirmed or differs from the slice.')
         def queue_check():
             rows = client.get('queue/')
             if not isinstance(rows, list) or any(r.get('status') in {'pending', 'printing'} for r in rows):
-                raise core.WorkflowError('队列占用或状态未知')
+                raise core.WorkflowError('The print queue is occupied or its status is unknown.')
             return True
-        probe('queue', '其他排队任务', queue_check, '没有其他待打或打印队列', '另有排队/打印任务，或队列状态读取失败')
+        probe('queue', 'Other queued jobs', queue_check, 'No other queued or active print jobs.', 'Another job is queued or active, or queue status is unavailable.')
     except Exception:
-        record('device', '设备读取', False, '', '设备接口不可用，未发起任何打印')
+        record('device', 'Printer data', False, '', 'Printer connection unavailable. No job was sent.')
     finally:
         if own_client and client:
             client.close()
-    probe('active_receipts', '历史发送结果', lambda: (bambuddy.ensure_no_active_dispatches(jd), True)[1], '没有其他活动或结果不明的发送记录', '有其他正在执行或结果不明的记录，需先对账，不能重复发送')
+    probe('active_receipts', 'Prior submissions', lambda: (bambuddy.ensure_no_active_dispatches(jd), True)[1], 'No other active or unconfirmed submissions.', 'Resolve the other active or unconfirmed submission before sending.')
     blockers = [c for c in checks if c['status'] == 'blocked']
     transport = job.get('mapping', {}).get('transport')
     return {'project_id': entry['project_id'], 'job_id': jid, 'fingerprint': fingerprint, 'checked_at': core.now(),
@@ -413,7 +413,7 @@ def check(pid, jid, *, client=None, inspector=None):
             'transport': {'kind': transport, 'developer_mode': (status or {}).get('developer_mode'),
                           'sdcard': (status or {}).get('sdcard'),
                           'independent_dispatch_verified': False,
-                          'message': '需由发送适配器另行核验可用性；此结果不代表已能独立发送'},
+                          'message': 'The send adapter still needs to verify availability.'},
             'device': {k: (status or {}).get(k) for k in ('id', 'name', 'state', 'current_print')},
             'plate_confirmation_required': True, 'executed': False, 'automatic_start': False,
-            'quantity_note': '余量按设备百分比和当前绑定料卷的标称克重估计，可能滞后；不是实称值。'}
+            'quantity_note': 'Remaining filament is estimated from the printer percentage and nominal spool weight. The estimate may lag actual use.'}

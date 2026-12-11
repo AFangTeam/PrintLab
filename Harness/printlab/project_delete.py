@@ -21,7 +21,7 @@ def _workspace_path(relative):
     # redirect a directory without reporting is_symlink() on older Python.
     path = core.safe_path(core.ROOT, str(relative), require_file=False)
     if path != core.ROOT / relative:
-        raise core.WorkflowError('工作区路径已重定向，无法安全清理')
+        raise core.WorkflowError('Workspace path is redirected. Restore the expected path before cleanup.')
     return path
 
 
@@ -29,13 +29,13 @@ def _project(pid):
     root = _workspace_path('Project')
     matches = list(root.glob(f'{pid}-*'))
     if not matches:
-        raise ProjectMissing('项目不存在或已删除')
+        raise ProjectMissing('Project is missing or already deleted.')
     if len(matches) != 1:
-        raise core.WorkflowError('同一编号对应多个目录，无法确定要删除的项目')
+        raise core.WorkflowError('Multiple folders share this project ID. Resolve the conflict before deleting.')
     path = matches[0]
     metadata = core.read_json(_workspace_path(path.relative_to(core.ROOT) / 'project.json'))
     if not path.name.startswith(pid + '-') or not isinstance(metadata, dict) or metadata.get('id') != pid:
-        raise core.WorkflowError('项目目录和记录的编号不一致，无法安全删除')
+        raise core.WorkflowError('The project folder and its record have different IDs. Resolve the mismatch before deleting.')
     return path, metadata
 
 
@@ -56,7 +56,7 @@ def _job_states(project):
                 settled = state == 'dispatch_rejected' and (entry / 'dispatch-resolution.json').is_file()
                 uncertain |= not settled and not core.has_terminal_observation(entry, receipt)
             if state in bambuddy.ACTIVE_JOB_STATES or uncertain:
-                raise core.WorkflowError(f'打印任务 {entry.name} 正在运行或发送结果待核对，暂时无法删除')
+                raise core.WorkflowError(f'Cannot delete this project while job {entry.name} is active or its submission is unconfirmed.')
     return states
 
 
@@ -73,7 +73,7 @@ def _workbench_files(pid, states):
                 if state != 'blocked' and not (
                     state in {'observed', 'submitted', 'unknown'} and states.get(data.get('job_id')) in TERMINAL_JOBS
                 ):
-                    raise core.WorkflowError('工作台正在核验或发送打印任务，或发送结果待核对，暂时无法删除')
+                    raise core.WorkflowError('Cannot delete this project during a print check, submission, or unconfirmed send.')
             owned.append(file)
     return owned
 
@@ -132,12 +132,12 @@ def _check_mounts(folder):
     # Check volume mounts before skipping links: Windows directory junctions
     # and mounted folders both use the mount-point reparse tag.
     if os.path.ismount(folder):
-        raise core.WorkflowError('目录是挂载的磁盘，无法安全删除')
+        raise core.WorkflowError('This directory is a mounted volume. Unmount it before deleting.')
     for base, dirs, _ in os.walk(folder, followlinks=False):
         for name in dirs.copy():
             child = Path(base) / name
             if os.path.ismount(child):
-                raise core.WorkflowError('项目目录中包含挂载的磁盘，请先卸载后重试')
+                raise core.WorkflowError('Unmount the volume inside the project folder and try again.')
             if child.is_symlink() or child.resolve() != child:
                 dirs.remove(name)
 
@@ -175,7 +175,7 @@ def _remove_contents(project, manifest, metadata):
         if os.name == 'nt' and entry.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT:
             # rmtree refuses a junction as its root. Remove only the junction.
             if os.path.ismount(entry):
-                raise core.WorkflowError('项目目录中包含挂载的磁盘，请先卸载后重试')
+                raise core.WorkflowError('Unmount the volume inside the project folder and try again.')
             entry.rmdir()
         elif entry.is_symlink() or not entry.is_dir():
             entry.unlink()
@@ -191,9 +191,9 @@ def _remove_contents(project, manifest, metadata):
 
 def delete(pid, confirm_id, *, studio_origin=None):
     if not re.fullmatch(r'P[0-9]{3,}', pid):
-        raise ProjectMissing('请使用工作台上的项目编号')
+        raise ProjectMissing('Use the project ID shown in the workbench.')
     if confirm_id != pid:
-        raise core.WorkflowError('确认编号与要删除的项目不一致')
+        raise core.WorkflowError('The confirmation ID does not match the selected project.')
     # Match the lock order of workbench start/reconcile and Studio dispatch.
     with ExitStack() as locks:
         for name in ('workflow', pid, 'workbench-start', 'studio-bridge', 'printer', 'prepared-catalogue', 'shop', 'print-history'):
@@ -208,7 +208,7 @@ def delete(pid, confirm_id, *, studio_origin=None):
             finished = jobs.get(current) in TERMINAL_JOBS if current else bool(jobs) and all(
                 state in TERMINAL_JOBS for state in jobs.values())
             if not finished:
-                raise core.WorkflowError('项目有正在运行或发送结果待核对的打印任务，暂时无法删除')
+                raise core.WorkflowError('Cannot delete this project while a print job is active or its submission is unconfirmed.')
         files = _workbench_files(pid, jobs)
         # Legacy installations never assigned a high-water mark. Persist it
         # before this ID disappears from the visible project directory.

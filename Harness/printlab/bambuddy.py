@@ -11,6 +11,7 @@ import time
 import uuid
 import json
 import zipfile
+import re
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 
@@ -19,10 +20,42 @@ import httpx
 from . import core, materials
 
 
+DEFAULT_URL = "http://127.0.0.1:8017"
+
+
+def print_manager_url(configured):
+    """Find a reachable Bambuddy web frontend without sending API credentials."""
+    if not isinstance(configured, str):
+        return None
+    primary = configured.rstrip("/")
+    candidates = [primary]
+    if primary in {DEFAULT_URL, "http://localhost:8017"}:
+        candidates.append("http://127.0.0.1:8000")
+    with httpx.Client(timeout=1, follow_redirects=False, trust_env=False) as client:
+        for url in candidates:
+            try:
+                parsed = urlparse(url)
+                if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                    continue
+                with client.stream("GET", url + "/") as response:
+                    if response.status_code != 200 or "text/html" not in response.headers.get("content-type", ""):
+                        continue
+                    html = b""
+                    for chunk in response.iter_bytes(chunk_size=4096):
+                        html += chunk
+                        if re.search(rb"<title>\s*Bambuddy\s*</title>", html, re.IGNORECASE):
+                            return url
+                        if len(html) >= 32768:
+                            break
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+                continue
+    return None
+
+
 class Client:
     def __init__(self, write=False):
         cfg = core.config()
-        base = cfg.get("bambuddy_url", "http://127.0.0.1:8017").rstrip("/")
+        base = cfg.get("bambuddy_url", DEFAULT_URL).rstrip("/")
         parsed = urlparse(base)
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
             raise core.WorkflowError("Invalid Bambuddy service URL")
@@ -77,7 +110,7 @@ def sanitize_device(raw):
 
 def device():
     pid = core.config().get("printer_id")
-    result = {"state": "unconfigured", "message": "打印机尚未连接；没有实时状态。", "updated_at": None, "printer": None}
+    result = {"state": "unconfigured", "message": "Connect a printer to view live status.", "updated_at": None, "printer": None}
     if pid is None:
         return result
     client = None
@@ -88,7 +121,7 @@ def device():
         try:
             metadata = client.get(f'printers/{pid}')
         except (httpx.HTTPError, ValueError, core.WorkflowError):
-            result['metadata_warning'] = '设备实时状态可读，机型元数据读取失败。'
+            result['metadata_warning'] = 'Live status is available. Printer model information could not be loaded.'
         age = telemetry_age(raw)
         printer = sanitize_device(raw)
         if isinstance(metadata, dict) and metadata.get('id') == pid:
@@ -97,7 +130,7 @@ def device():
         stale = age is None or age > 60
         result.update(state="online" if online else "offline", printer=printer, updated_at=core.now(),
                       telemetry_age_seconds=age, telemetry_source="AMS report; no global printer timestamp available", stale=stale,
-                      message="已连接；设备数据时间未知或已过期。" if online and stale else "设备已连接。" if online else "打印机离线；状态不可用于开始打印。")
+                      message="Connected. The last reading is stale or has no timestamp." if online and stale else "Printer connected." if online else "Printer offline. Reconnect before starting a print.")
         assignments, spools = [], []
         try:
             assignments = client.get("inventory/assignments")
@@ -114,13 +147,13 @@ def device():
                                       "fts_reported_installed": reported_fts,
                                       "fts_user_confirmed_installed": declared_fts, "fts_resolution": fts_resolution,
                                       "validated_for_dispatch": False,
-                                      "message": "设备报告与用户确认冲突，禁止提交。" if fts_resolution == "conflict" else "用户已明确确认没有 FTS；设备未报告不等于设备证实。仍需核对本次实际路线、打印板和批准。" if fts_resolution == "user_confirmed_absent" else "FTS 未获得无配件的明确用户确认；不能把空设备字段当作不存在。"}
+                                      "message": "The printer report conflicts with the recorded confirmation. Submission is blocked." if fts_resolution == "conflict" else "The user confirmed there is no FTS. Verify the active filament feed, build plate, and approval before sending." if fts_resolution == "user_confirmed_absent" else "Confirm whether FTS is installed. The printer did not report its status."}
         from .machine_profiles import single_nozzle_model
         if single_nozzle_model(printer.get('model')):
             result['routing_evidence'].update(fts_resolution='not_applicable',
-                message='已识别单喷嘴机型，按当前 AMS 槽位与切片核对供料。')
+                message='Single-nozzle printer detected. Verify the loaded AMS slots against the slice.')
     except (httpx.HTTPError, core.WorkflowError, ValueError):
-        result.update(state="offline", message="无法读取 Bambuddy；设备状态未知。")
+        result.update(state="offline", message="Bambuddy is unavailable. Printer status is unknown.")
     finally:
         if client:
             client.close()
@@ -142,7 +175,7 @@ def inventory():
             baseline_path = core.safe_path(core.ROOT, 'Library/Materials/quantity-baseline-2026-10-25.json', require_file=False)
         baseline = core.read_json(baseline_path, {})
         return {"state": "online", "kind": "inventory_ledger", "items": materials.inventory_items(rows, baseline),
-                "updated_at": core.now(), "quantity_note": "实际余量未知；设备报告与台账估算分开，历史100%不代表当前满卷。不人工扣料，保留Bambuddy原生追踪。"}
+                "updated_at": core.now(), "quantity_note": "Actual remaining filament is unknown. Printer readings and inventory estimates are tracked separately. Bambuddy continues to track usage."}
     except (httpx.HTTPError, core.WorkflowError, ValueError, TypeError):
         return {"state": "unavailable", "items": [], "updated_at": None}
     finally:
@@ -574,7 +607,7 @@ def reconcile(pid, jid, client=None):
         core.write_json(jd / "observation.json", observation)
         job.update(state=mapped, queue_id=receipt["queue_id"], last_reconciled_at=stamp, updated_at=stamp,
                    reconciliation={"state": "stale" if stale else "current", "observed_at": stamp, "last_success_at": stamp,
-                                   "message": "设备数据过期或未知；队列记录已读回。" if stale else "已读取对应队列记录和设备状态。"})
+                                   "message": "Queue entry found. Printer data is stale or unavailable." if stale else "Matching queue entry and printer status found."})
         core.write_json(jd / "job.json", job)
         project = core.read_json(core.project_path(pid) / "project.json")
         project_state = "needs_changes" if mapped == "failed" else mapped
@@ -631,7 +664,7 @@ def reconcile_active_jobs(client_factory=None):
                 except Exception as exc:
                     prior = job.get("reconciliation", {})
                     job["reconciliation"] = {"state": "unavailable", "checked_at": core.now(), "last_success_at": prior.get("last_success_at"),
-                                             "error_type": type(exc).__name__, "message": "无法读回对应任务；保留上次状态，不重发。"}
+                                             "error_type": type(exc).__name__, "message": "The matching job could not be read. Showing the last known status. Verify the printer before retrying."}
                     core.write_json(path, job)
                     outcomes.append({"project_id": pid, "job_id": job["id"], "state": "unavailable"})
         finally:

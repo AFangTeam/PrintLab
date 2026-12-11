@@ -1,4 +1,5 @@
 import pytest
+import httpx
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
@@ -33,3 +34,26 @@ def test_unconfigured_is_not_live(tmp_path, monkeypatch):
     assert result["state"] == "unconfigured"
     assert result["printer"] is None
     assert result["updated_at"] is None
+
+
+@pytest.mark.parametrize(
+    ('configured', 'reachable', 'expected'),
+    [
+        (bambuddy.DEFAULT_URL, {'8000'}, 'http://127.0.0.1:8000'),
+        (bambuddy.DEFAULT_URL, {'8000', '8017'}, bambuddy.DEFAULT_URL),
+        ('http://localhost:8016/custom', {'8016'}, 'http://localhost:8016/custom'),
+        ('http://localhost:8016/custom', {'8000'}, None),
+        (bambuddy.DEFAULT_URL, set(), None),
+    ],
+)
+def test_print_manager_discovers_only_the_default_local_fallback(monkeypatch, configured, reachable, expected):
+    def probe(request):
+        assert "X-API-Key" not in request.headers
+        assert request.method == "GET"
+        if str(request.url.port) not in reachable:
+            raise httpx.ConnectError("Unavailable")
+        return httpx.Response(200, text="<title>Bambuddy</title>", headers={"content-type": "text/html"})
+
+    client = httpx.Client(transport=httpx.MockTransport(probe))
+    monkeypatch.setattr(bambuddy.httpx, "Client", lambda **kwargs: client)
+    assert bambuddy.print_manager_url(configured) == expected

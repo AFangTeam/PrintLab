@@ -10,7 +10,7 @@ There is no project-specific comparison showing that translating instructions al
 
 ## What remains in Chinese
 
-The workbench UI, some generated messages and role prompts, detailed device/integration guides, historical verification records and project templates are not fully translated. Agents can read these references and explain them in the user's language. This release does not claim a fully English or localized application.
+Use the workbench toolbar to switch between English and Simplified Chinese. PrintLab remembers your choice. The macOS wrapper follows the workbench language. Detailed device and integration guides, historical verification records, and some project templates may contain Chinese. Agents can explain these references in the user's language.
 
 Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures represent the actual supported Chinese UI. Translating those literals would change device-control behavior. User projects, preferences, quotations, filenames and historical records also retain their original language. Unicode test cases continue to test non-English text and paths.
 
@@ -18,5 +18,5 @@ Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures 
 
 - Write new or materially revised canonical technical documentation, identifiers and explanatory code comments in English. Keep the English and Chinese README aligned on capabilities, installation and limits.
 - Translate detailed maintained references as they are revised, preserving commands, paths, schema keys, units, permissions and verification boundaries. Keep old public links working.
-- Treat workbench localization as a separate feature: introduce localized resources, preserve stable machine-readable values, provide a language choice and verify the actual screens and workflows. Do not globally replace Chinese strings.
+- Keep interface text separate from saved workspace content. Preserve stable IDs and machine-readable values, and verify translations in the browser and affected workflows.
 - Never rewrite a user's existing workspace or historical evidence merely to change its language.

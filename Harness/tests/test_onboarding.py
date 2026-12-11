@@ -89,7 +89,7 @@ def test_role_reservation_is_exclusive_and_alias_does_not_duplicate(root):
     assert sum(row['create_allowed'] for row in replies) == 1
     assert list(onboarding.state()['roles']) == ['sarah']
     record = onboarding.state()['roles']['sarah']
-    assert str(root) in record['prompt'] and '首次回复' in record['prompt']
+    assert str(root) in record['prompt'] and 'first reply' in record['prompt']
     retry = onboarding.reserve_role('Sarah', record['request_id'], 0)
     assert retry['create_allowed'] is False
     assert retry['role']['request_id'] == record['request_id']

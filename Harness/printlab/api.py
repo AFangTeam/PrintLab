@@ -4,6 +4,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager, suppress
 import asyncio
 import logging
+import os
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -111,7 +112,7 @@ def delete_project(pid: str, body: DeleteProject, request: Request):
         raise HTTPException(409, str(exc)) from exc
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         logging.getLogger("printlab").exception("Project %s cleanup failed", pid)
-        raise HTTPException(409, '清理未完成，请检查文件占用、工作区权限和本地记录后重试') from exc
+        raise HTTPException(409, 'Cleanup incomplete. Check for open files, workspace permissions, and the local records before retrying.') from exc
 
 
 @app.get("/api/projects/{pid}/confirmation")
@@ -143,18 +144,21 @@ def device():
 def overview():
     from . import onboarding
     projects = core.list_projects()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    bambuddy_url = core.config().get("bambuddy_url", bambuddy.DEFAULT_URL)
+    with ThreadPoolExecutor(max_workers=3) as pool:
         a, b = pool.submit(bambuddy.device), pool.submit(bambuddy.inventory)
+        manager = pool.submit(bambuddy.print_manager_url, bambuddy_url)
         device, inventory = a.result(), b.result()
+        print_manager_url = manager.result()
     counts = {s: sum(p.get("status") == s for p in projects) for s in ("designing", "awaiting_review", "printing", "completed")}
     counts["total"] = len(projects)
     counts["active"] = sum(p.get("status") in {"preparing", "running", "printing", "paused", "dispatching", "submitted"} for p in projects)
-    actions = [{"title": p["name"], "detail": "模型待确认" if p["status"] == "awaiting_review" else "打印结束，等待实物检查", "project_id": p["id"]} for p in projects if p.get("status") in {"awaiting_review", "awaiting_physical_review"}]
+    actions = [{"title": p["name"], "detail": "Model awaiting review" if p["status"] == "awaiting_review" else "Print finished. Inspect the physical part.", "project_id": p["id"]} for p in projects if p.get("status") in {"awaiting_review", "awaiting_physical_review"}]
     if device["state"] != "online" or device.get("stale"):
-        actions.append({"title": "设备连接待核验", "detail": device["message"]})
+        actions.append({"title": "Check the printer connection", "detail": device["message"]})
     return {"projects": projects, "counts": counts, "device": device, "inventory": inventory,
             "onboarding": onboarding.view(device, inventory),
-            "bambuddy_url": core.config().get("bambuddy_url", "http://127.0.0.1:8017"),
+            "bambuddy_url": bambuddy_url, "print_manager_url": print_manager_url,
             "updated_at": core.now(), "library_count": len(core.library()["documents"]), "action_items": actions}
 
 
@@ -180,7 +184,7 @@ def document(relative: str):
 app.include_router(prepared_router)
 
 # Mount last so a SPA route cannot shadow an API endpoint.
-dist = core.ROOT / "Harness/studio/dist"
+dist = Path(os.environ.get("PRINTLAB_STUDIO_DIST", core.ROOT / "Harness/studio/dist"))
 if dist.is_dir():
     if (dist / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")

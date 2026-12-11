@@ -59,7 +59,10 @@ def inspect(jd, job, *, timeout=90):
     from .native import _terminate_group
     # Implementation lives with the package, even when PRINTLAB_ROOT is a test workspace.
     harness = Path(__file__).resolve().parent.parent
-    entry = harness.parent / 'Runtime/third-party/bambu-inspector/node_modules/bambu-printer-mcp/dist/index.js'
+    inspector = 'Runtime/third-party/bambu-inspector/node_modules/bambu-printer-mcp/dist/index.js'
+    entry = core.ROOT / inspector
+    if not entry.is_file():
+        entry = harness.parent / inspector
     node = _find_node(harness)
     if not node or not entry.is_file():
         raise core.WorkflowError('离线检查器未安装。运行 python scripts/install_inspector.py 后重试检查；未发送打印。')

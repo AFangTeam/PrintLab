@@ -58,7 +58,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 The Windows guide covers tool paths, verification, and official Studio handoff. [Windows guide](docs/WINDOWS.md)
 
-**Language coverage:** The workbench UI is currently in Chinese. The default README, installation and core agent collaboration guides are in English; some detailed references and project templates remain in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
+**Interface language**. Use the language selector in the workbench toolbar to switch between English and Simplified Chinese. Some detailed references and project templates are available in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
 
 ## Three collaboration roles
 
@@ -70,7 +70,7 @@ PrintLab provides context through files and commands. Available models and tools
 
 ## The workbench
 
-- Project gallery, 3D model previews, and design revisions. Open a project and choose **删除项目** to delete its local folder, prepared entries, and shopping requirements. The workbench shows the project name and ID before asking for permanent deletion.
+- Project gallery, 3D model previews, and design revisions. Open a project and choose **Delete project** to delete its local folder, prepared entries, and shopping requirements. The workbench shows the project name and ID before asking for permanent deletion.
 - Device status, filament inventory, and captured print history from Bambuddy.
 - Reference collections, personal preferences, and image-selection records.
 - Shared parts lists, stock, and purchasing records.

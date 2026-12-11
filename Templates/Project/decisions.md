@@ -1,5 +1,5 @@
-# 已确认决定
+# Confirmed Decisions
 
-当前没有设计或打印批准。
+Design and print approvals are pending.
 
-每条记录日期、用户决定、适用版本、原因与来源。讨论候选放到候选设计或 Session 中；打印批准以 Harness 的具体批准记录为准。
+Record the date, user decision, applicable revision, reason, and source for every entry. Keep options under discussion with the design candidates or in the session notes. Record print approval for the specific job through PrintLab.

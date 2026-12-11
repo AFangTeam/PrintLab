@@ -1,7 +1,9 @@
-# macOS 窗口与发送助手
+# PrintLab on macOS
 
-需要 macOS 14+ 和 Xcode Command Line Tools。
+To build a standalone disk image on macOS 14 or later, install Xcode Command Line Tools, Node.js, and uv, then run `zsh Harness/macos/package-dmg.sh`. The DMG is saved in `Runtime/releases` by default. Pass a directory as the first argument to save it elsewhere. The build targets the host architecture.
 
-运行 `zsh Harness/macos/build.sh` 构建 PrintLab 窗口，产物在 `Runtime/macos-build/PrintLab.app`。构建时写入本机实际工作空间路径，启动后访问本机 8018 服务。先运行 `scripts/start.sh`。
+The standalone app bundles the compiled web workbench and a Python runtime with the workbench dependencies. On first launch it initializes `~/Library/Application Support/PrintLab/Workspace` and starts the server on a loopback port. Use **Studio > Open Workspace Folder** to find project files and local configuration. The bundled CLI is `PrintLab.app/Contents/Resources/bin/printlab`. Both the app and CLI accept a `PRINTLAB_DESKTOP_WORKSPACE` environment override for an isolated workspace. The build is ad hoc signed for local use. Release signature and notarization use a Developer ID workflow.
 
-`StudioBridge.swift` 是单独的发送助手源码，使用 `printlab studio-bridge --help` 查看安装与权限命令。许可和支持范围见 `docs/PRINTING.md`。构建或申请权限本身不会生成具体打印授权。
+For a checkout-based developer build, run `zsh Harness/macos/build.sh`. The resulting `Runtime/macos-build/PrintLab.app` uses the checkout workspace and the service at port 8018. Start it with `bash scripts/start.sh`.
+
+Bambuddy, Bambu Studio, CAD tools, and the offline slicer inspector are installed independently. `StudioBridge.swift` is the separate Studio sender helper. See `printlab studio-bridge --help` and [Printing](../../docs/PRINTING.md) for supported setups and approval requirements.

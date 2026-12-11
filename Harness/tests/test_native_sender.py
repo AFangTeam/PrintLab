@@ -52,7 +52,7 @@ def test_native_sender_capability_blocks_when_dev_mode_off_or_hms_active(tmp_pat
     _setup_native_workspace(tmp_path, monkeypatch)
     cap_off = workbench.capability(_report(dev_mode=False, state='IDLE', hms_blocked=False))
     assert cap_off['available'] is False
-    assert any('开发者模式' in b for b in cap_off['blockers'])
+    assert any('Developer Mode' in b for b in cap_off['blockers'])
 
     cap_hms = workbench.capability(_report(dev_mode=True, state='IDLE', hms_blocked=True))
     assert cap_hms['available'] is False

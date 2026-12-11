@@ -34,12 +34,12 @@ def verify_project_deletion(page, base, workspace, project, sibling, output):
 
     page.goto(base + '/#/projects')
     page.get_by_role('heading', name=project['name'], exact=True).click()
-    delete = page.get_by_role('button', name='删除项目', exact=True)
+    delete = page.get_by_role('button', name='Delete project', exact=True)
     delete.click()
     dialog = page.get_by_role('dialog')
     expect(dialog).to_contain_text(project['name'])
     expect(dialog).to_contain_text(project['id'])
-    cancel = dialog.get_by_role('button', name='取消', exact=True)
+    cancel = dialog.get_by_role('button', name='Cancel', exact=True)
     expect(cancel).to_be_focused()
     dialog.screenshot(path=str(output / 'delete-project-confirmation.png'), animations='disabled')
     cancel.click()
@@ -54,9 +54,9 @@ def verify_project_deletion(page, base, workspace, project, sibling, output):
     operation.write_text(json.dumps({'project_id': project['id'], 'state': 'checking'}),
                          encoding='utf-8')
     delete.click()
-    confirm = dialog.get_by_role('button', name='永久删除', exact=True)
+    confirm = dialog.get_by_role('button', name='Delete permanently', exact=True)
     confirm.click()
-    expect(dialog.get_by_role('alert')).to_contain_text('暂时无法删除')
+    expect(dialog.get_by_role('alert')).to_contain_text('Cannot delete this project')
     assert imported.read_bytes() == source
     operation.unlink()
     confirm.click()
@@ -101,12 +101,17 @@ def main():
         # Synthetic recovered images exercise the real document route and Gallery rendering.
         preview_dir = workspace / 'Library/References/PrintHistory/CloudPreviews'
         preview_dir.mkdir(parents=True)
+        (preview_dir.parents[1] / 'favorites.json').write_text(json.dumps({'items': [
+            {'id': 'hook', 'title': '耳机挂钩', 'category': '实用品'},
+            {'id': 'ornament', 'title': '桌面摆件', 'category': '造型与摆件'},
+        ]}, ensure_ascii=False), encoding='utf-8')
         image = io.BytesIO()
         Image.new('RGB', (8, 8), 'red').save(image, format='PNG')
         (preview_dir / 'fixture.png').write_bytes(image.getvalue())
         config_path = workspace / 'Runtime/config.json'
         config = {}
         config['printer_id'] = 2
+        config['bambuddy_url'] = 'http://127.0.0.1:1'
         config_path.write_text(json.dumps(config), encoding='utf-8')
         rows = [{'id': f'archive-{i}', 'archive_id': i, 'printer_id': 2, 'name': kind,
                  'status': 'completed', 'is_print_event': True,
@@ -141,45 +146,83 @@ def main():
                 failures = []
                 page.on('pageerror', lambda error: failures.append(str(error)))
                 page.goto(base)
-                page.get_by_role('heading', name='把想法，做成实物。', exact=True).wait_for()
-                page.get_by_role('heading', name='我的打印图册', exact=True).scroll_into_view_if_needed()
-                page.get_by_text('配置板预览', exact=True).wait_for()
-                page.get_by_text('原模型参考', exact=True).wait_for()
-                page.get_by_text('切片模型预览', exact=True).wait_for()
+                expect(page.locator('html')).to_have_attribute('lang', 'en')
+                page.get_by_role('heading', name='Overview', exact=True).wait_for()
+                page.get_by_role('heading', name='Print Gallery', exact=True).scroll_into_view_if_needed()
+                page.get_by_text('Configured plate preview', exact=True).wait_for()
+                page.get_by_text('Original model reference', exact=True).wait_for()
+                page.get_by_text('Sliced model preview', exact=True).wait_for()
                 page.wait_for_function("Array.from(document.querySelectorAll('.gallery-cover img')).filter(i => i.complete && i.naturalWidth === 8).length === 3")
                 page.screenshot(path=str(output / 'recovered-previews.png'), full_page=True, animations='disabled')
+                setup = page.get_by_role('link', name='Set up Bambuddy', exact=True)
+                expect(setup).to_have_attribute('href', '#/device')
+                setup.click()
+                expect(page.get_by_role('heading', name='Bambuddy setup', exact=True)).to_be_visible()
+                expect(page.get_by_role('link', name='Manage inventory', exact=True)).to_have_count(0)
+                language = page.get_by_role('combobox', name='Language')
+                language.select_option('zh-CN')
+                expect(page.locator('html')).to_have_attribute('lang', 'zh-CN')
+                expect(page.get_by_role('heading', name='设备与材料', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='Bambuddy 设置', exact=True)).to_be_visible()
+                page.reload()
+                expect(page.get_by_role('combobox', name='界面语言')).to_have_value('zh-CN')
+                expect(page.get_by_role('heading', name='设备与材料', exact=True)).to_be_visible()
+                page.get_by_role('combobox', name='界面语言').select_option('en')
+                expect(page.get_by_role('heading', name='Device & Materials', exact=True)).to_be_visible()
+                def available_manager(route):
+                    response = route.fetch()
+                    route.fulfill(response=response, json={
+                        **response.json(), 'print_manager_url': 'http://127.0.0.1:8000/bambuddy',
+                    })
+                page.route('**/api/overview', available_manager)
+                page.reload()
+                expect(page.get_by_role('link', name='Manage inventory')).to_have_attribute(
+                    'href', 'http://127.0.0.1:8000/bambuddy/inventory')
+                page.unroute('**/api/overview', available_manager)
                 checked = []
-                for route, title in [('onboarding', '配置与队伍'), ('projects', '项目图册'), ('prepared', '待打印'),
-                                     ('history', '每一次打印，都在这里。'), ('favorites', '灵感收藏'),
-                                     ('shop', '购物清单'), ('library', '资料与经验'), ('device', '设备与材料')]:
+                for route, title in [('onboarding', 'Setup & Team'), ('projects', 'Projects'), ('prepared', 'Prepared Prints'),
+                                     ('history', 'Print History'), ('favorites', 'Favorites'),
+                                     ('shop', 'Shopping List'), ('library', 'Library'), ('device', 'Device & Materials')]:
                     page.goto(base + '/#/' + route)
                     page.get_by_role('heading', name=title, exact=True).wait_for()
                     checked.append(route)
+                page.goto(base + '/#/favorites')
+                page.get_by_role('button', name='Functional', exact=True).click()
+                expect(page.get_by_role('heading', name='耳机挂钩')).to_be_visible()
+                expect(page.get_by_role('heading', name='桌面摆件')).to_have_count(0)
                 page.goto(base + '/#/onboarding')
-                page.get_by_role('heading', name='Sarah · 3D 打印顾问', exact=True).wait_for()
-                page.get_by_role('heading', name='Mike · 工作流设计师', exact=True).wait_for()
-                assert page.get_by_role('button', name='让 Agent 接着配置').count() == 1
+                page.get_by_role('heading', name='Sarah · 3D Printing Advisor', exact=True).wait_for()
+                page.get_by_role('heading', name='Mike · Workflow Designer', exact=True).wait_for()
+                assert page.get_by_role('button', name='Copy setup instructions').count() == 1
                 page.get_by_role('button', name='Context/profile.md', exact=True).click()
                 page.get_by_role('dialog').wait_for()
-                assert '加载失败' not in page.get_by_role('dialog').inner_text()
+                assert 'Unable to load' not in page.get_by_role('dialog').inner_text()
                 page.keyboard.press('Escape')
                 page.screenshot(path=str(output / 'onboarding-desktop.png'), full_page=True, animations='disabled')
                 page.goto(base + '/#/projects/' + project['id'])
                 page.get_by_role('heading', name='Windows 中文工作流验收', exact=True).wait_for()
+                expect(page.get_by_role('heading', name='Initial Requirements')).to_be_visible()
                 assert '验证用途与尺寸记录' in page.locator('main').inner_text()
                 page.screenshot(path=str(output / 'project-desktop.png'), full_page=True, animations='disabled')
                 verify_project_deletion(page, base, workspace, disposable, project, output)
                 page.goto(base + '/#/prepared')
                 # An empty shelf has no Studio task and must not ask for desktop permissions.
-                assert page.get_by_role('button', name='启用发送助手', exact=True).count() == 0
+                assert page.get_by_role('button', name='Enable PrintLab Sender', exact=True).count() == 0
                 page.screenshot(path=str(output / 'prepared-desktop.png'), full_page=True, animations='disabled')
                 page.set_viewport_size({'width': 390, 'height': 844})
+                for route, title in [('overview', 'Overview'), ('prepared', 'Prepared Prints'),
+                                     ('history', 'Print History'), ('favorites', 'Favorites'),
+                                     ('shop', 'Shopping List'), ('library', 'Library'),
+                                     ('device', 'Device & Materials')]:
+                    page.goto(base + '/#/' + route)
+                    expect(page.get_by_role('heading', level=1, name=title, exact=True)).to_be_visible()
+                    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), route
                 page.goto(base + '/#/onboarding')
-                page.get_by_role('heading', name='配置与队伍', exact=True).wait_for()
+                page.get_by_role('heading', name='Setup & Team', exact=True).wait_for()
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 page.screenshot(path=str(output / 'onboarding-mobile.png'), full_page=True, animations='disabled')
                 page.goto(base + '/#/projects')
-                page.get_by_role('heading', name='项目图册', exact=True).wait_for()
+                page.get_by_role('heading', name='Projects', exact=True).wait_for()
                 page.screenshot(path=str(output / 'projects-mobile.png'), full_page=True, animations='disabled')
                 assert failures == [], failures
                 browser.close()
