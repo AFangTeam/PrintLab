@@ -81,7 +81,8 @@ def main():
             else:
                 raise RuntimeError('Fixture server startup timed out')
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                engine = os.environ.get('PRINTLAB_BROWSER_ENGINE', 'chromium')
+                browser = {'chromium': playwright.chromium, 'webkit': playwright.webkit}[engine].launch()
                 page = browser.new_page(viewport={'width':1440,'height':1100})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))

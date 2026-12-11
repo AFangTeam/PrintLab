@@ -6,7 +6,9 @@ license: PolyForm Noncommercial 1.0.0; see the PrintLab repository LICENSE.md an
 
 Local filesystem and terminal access are required. The workbench supports macOS and Windows; verify CAD, device connections and dispatch against the actual installation and printer.
 
-Find the user's real PrintLab root, identified by `AGENTS.md`, `Harness/printlab` and `Context/workflow.md`. Continue an existing workspace instead of creating a second project library. If this skill was installed separately and the workbench is absent, start from an explicit release at https://github.com/AFangTeam/PrintLab, record its version and follow its README.
+Find the user's real PrintLab root, identified by `AGENTS.md`, `Context/workflow.md` and either `Harness/printlab` or the macOS app's `Harness/bin/printlab` launcher. Continue an existing workspace instead of creating a second project library. If this skill was installed separately and the workbench is absent, start from an explicit release at https://github.com/AFangTeam/PrintLab, record its version and follow its README.
+
+In the standalone macOS app, the embedded Codex terminal starts in the workspace. Use `./Harness/bin/printlab --help`, `./Harness/bin/printlab context` and `./Harness/bin/printlab onboarding status` there. The app manages the server and runtime. Skip checkout installation and startup steps in this workspace. The standalone guide is `Harness/macos/README.md`.
 
 All paths below are relative to the actual workspace root, not this skill's installation directory. Communicate in the user's preferred language. The workbench offers English and Simplified Chinese. Core instructions use English. Some detailed references, templates, and generated records use Chinese. Preserve literal device labels and original user records; see `docs/LANGUAGE.md`.
 

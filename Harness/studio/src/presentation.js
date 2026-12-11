@@ -41,11 +41,11 @@ export function materialDisplayColor(material) {
 // Packaging labels stay in English; Chinese can be a secondary explanation.
 export function materialEnglishLabel(material) {
   if (material.english_label) return material.english_label;
-  const brand = material.brand || 'Brand not identified';
-  const materialName = material.material || material.tray_type || 'Material not identified';
+  const brand = material.brand || t('Brand not identified');
+  const materialName = material.material || material.tray_type || t('Material not identified');
   const subtype = material.subtype;
   const family = !subtype || materialName.toLowerCase().includes(subtype.toLowerCase()) ? materialName : `${materialName} ${subtype}`;
-  return `${brand} ${family} — ${material.color_name || 'Color not identified'}`;
+  return `${brand} ${family} — ${material.color_name || t('Color not identified')}`;
 }
 export function deviceRemainingLabel(slot) {
   const value = slot.reported_remaining_percent;

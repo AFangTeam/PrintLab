@@ -1,10 +1,21 @@
-import {t} from './i18n';
+import {diagnostic, t} from './i18n';
 export async function requestJson(url, options) {
   const response = await fetch(url, {cache: 'no-store', ...options});
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok) {
-    throw new Error(data.detail || data.message || data.error || t("Request failed ({0})", response.status));
+    const message = data.detail || data.message || data.error;
+    throw new Error(typeof message === 'string' ? diagnostic(message) : t("Request failed ({0})", response.status));
   }
   return data;
+}
+
+export function requestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  if (!globalThis.crypto?.getRandomValues) throw Error(t("This browser cannot generate a secure request ID."));
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }

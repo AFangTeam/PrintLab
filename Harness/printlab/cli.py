@@ -272,7 +272,7 @@ def parser():
     return p
 
 
-def main(argv=None):
+def main(argv=None, *, studio_url=None):
     a = parser().parse_args(argv)
     try:
         if a.command == 'workspace':
@@ -375,7 +375,10 @@ def main(argv=None):
                 with core.project_write_lock(p):
                     ingest.ensure_preview(p, revision)
             result = core.summary(p)
-            result["studio_url"] = core.config().get("studio_url", "http://127.0.0.1:8018") + "/?project=" + a.project
+            if studio_url is None:
+                studio_url = core.config().get("studio_url", "http://127.0.0.1:8018")
+            route = f"/#/projects/{result['id']}"
+            result["studio_url"] = studio_url.rstrip("/") + route if studio_url else None
         elif a.command == "slice":
             mapping = json.loads(a.mapping_json)
             if not isinstance(mapping, dict):

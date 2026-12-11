@@ -1,6 +1,6 @@
 # Windows installation and workflow
 
-Windows provides the browser workbench, project/version management, Unicode records, cross-session handoffs, materials/history, shopping lists and prepared print packages. Use Python 3.11+, Node.js 22+ (including npm) and an agent with local terminal/file access. The UI currently uses Chinese; see [language coverage](LANGUAGE.md).
+Windows provides the browser workbench, project/version management, Unicode records, cross-session handoffs, materials/history, shopping lists and prepared print packages. Use Python 3.11+, Node.js 22+ (including npm) and an agent with local terminal/file access. Choose English or Simplified Chinese in the toolbar. Use **New Idea → Create project** to save a brief, then point your agent to that workspace and project ID. The embedded Codex terminal is specific to the standalone macOS app. See [language coverage](LANGUAGE.md).
 
 ## Install and start
 
@@ -34,7 +34,7 @@ Check `slicer_path`, `slicer_profiles_path`, `blender_path` and `cad_python` in 
 If CadQuery export is needed, install independently in the local environment and verify a real export:
 
 ```powershell
-.\Runtime\venv\Scripts\python.exe -m pip install cadquery trimesh numpy pillow
+.\Runtime\venv\Scripts\python.exe -m pip install -e './Harness[models]'
 ```
 
 The MLX image-to-model route targets Apple Silicon. Choose and verify Windows alternatives according to their upstream instructions. Obtain model weights from their original authors.

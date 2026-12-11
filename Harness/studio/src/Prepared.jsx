@@ -3,12 +3,11 @@ import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {Box,CheckCircle2,AlertCircle,Clock3,RefreshCw,Printer} from 'lucide-react';
 import {estimateDuration,estimateWeight,materialDisplayColor} from './presentation';
 const ModelViewer=lazy(()=>import('./ModelViewer'));
-import {requestJson as json} from './request-json';
+import {requestId, requestJson as json} from './request-json';
 import './prepared.css';
 import {needsStudioSenderSetup} from './preparedRouting';
 
 const arr=x=>Array.isArray(x)?x:[];
-function requestId(){if(globalThis.crypto?.randomUUID)return globalThis.crypto.randomUUID();if(!globalThis.crypto?.getRandomValues)throw Error(t("This browser cannot generate a secure request ID."));const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;}
 const path=(p,j)=>`/api/prepared/${encodeURIComponent(p)}/${encodeURIComponent(j)}`;
 const sameOriginUrl=value=>{if(!value)return null;try{const u=new URL(value,location.origin);return u.origin===location.origin?u.href:null}catch{return null}};
 const detail=x=>diagnostic(typeof x==='string'?x:(x?.message||x?.label))||x?.name||t("Unverified");
@@ -16,10 +15,10 @@ const detail=x=>diagnostic(typeof x==='string'?x:(x?.message||x?.label))||x?.nam
 export default function Prepared(){
  const [items,setItems]=useState(null),[error,setError]=useState('');
  useEffect(()=>{let live=true;const load=()=>json('/api/prepared').then(d=>{if(live){setItems(arr(d.items));setError('')}}).catch(e=>live&&setError(e.message));load();addEventListener('printlab:refresh',load);return()=>{live=false;removeEventListener('printlab:refresh',load)}},[]);
- return <div className="prepared-page"><header className="page-heading"><div><span className="eyebrow">{t("PREPARED PRINTS")}</span><h1>{t("Prepared Prints")}</h1><p>{t("Check the printer and filament before starting a prepared job.")}</p></div></header>
+ return <div className="prepared-page"><header className="page-heading"><div><h1>{t("Prepared Prints")}</h1><p>{t("Check the printer and filament before starting a prepared job.")}</p></div></header>
  {needsStudioSenderSetup(items)&&<SenderSetup items={items}/>}
  {error&&<p className="prepared-alert" role="alert"><AlertCircle size={20}/>{diagnostic(error)}</p>}
- {!items&&!error?<p className="muted">{t("Loading prepared print jobs…")}</p>:items?.length?<div className="prepared-list">{items.map((item,i)=><PreparedCard key={`${item.project_id||item.pid}-${item.job_id||item.jid}-${i}`} item={item}/>)}</div>:items&&<div className="empty-state"><Box size={32}/><h3>{t("No prepared prints yet")}</h3><p>{t("Jobs appear here once they are prepared.")}</p></div>}
+ {!items&&!error?<p className="muted">{t("Loading prepared print jobs…")}</p>:items?.length?<div className="prepared-list">{items.map((item,i)=><PreparedCard key={`${item.project_id||item.pid}-${item.job_id||item.jid}-${i}`} item={item}/>)}</div>:items&&<div className="empty-state"><Box size={32}/><h3>{t("No prepared prints yet")}</h3><p>{t("Look over your projects and prepare a slice before starting a print.")}</p><a className="button secondary" href="#/projects">{t("Open Projects")}</a></div>}
  </div>
 }
 function SenderSetup({items}){

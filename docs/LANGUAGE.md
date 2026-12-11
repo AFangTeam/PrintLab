@@ -8,9 +8,9 @@ The README, contribution and issue-reporting entry points, `AGENTS.md`, the repo
 
 There is no project-specific comparison showing that translating instructions alone improves an agent's reasoning. The reason for this choice is accessible onboarding and consistent maintenance for an international audience.
 
-## What remains in Chinese
+## Workbench and saved content
 
-Use the workbench toolbar to switch between English and Simplified Chinese. PrintLab remembers your choice. The macOS wrapper follows the workbench language. Detailed device and integration guides, historical verification records, and some project templates may contain Chinese. Agents can explain these references in the user's language.
+Use the workbench toolbar to switch between English and Simplified Chinese. The browser saves your choice for its current site. The standalone app stores language and theme in macOS preferences so that they survive a change of local port. Its menus and the workbench follow the same language. The Codex terminal displays the CLI's own output. Detailed device and integration guides, historical verification records and project templates retain their original language.
 
 Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures represent the actual supported Chinese UI. Translating those literals would change device-control behavior. User projects, preferences, quotations, filenames and historical records also retain their original language. Unicode test cases continue to test non-English text and paths.
 

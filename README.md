@@ -18,7 +18,17 @@ By AFang EricFang. Video language: Chinese. For current dispatch capabilities, u
 
 ## Get started
 
-On first launch, open **项目图册** (Projects). The gallery is empty and the printer is unconfigured until you add your own.
+Open **New Idea**, give the project a name and choose **Create project**. You can work on the brief before connecting a printer. The toolbar switches between English and Simplified Chinese.
+
+### Standalone macOS app
+
+Copy **PrintLab** from the DMG to **Applications** and open it there. The app starts its own local workbench. Find your files under **Studio → Open Workspace Folder**.
+
+Choose **Codex Terminal → Sign in with ChatGPT** and complete authorization in your browser. If Codex already has a ChatGPT login, choose **Open Codex terminal**. From a project, **Continue in Codex** prepares a prompt. You decide when to insert and send it.
+
+**Devices** checks for a separately installed Bambuddy web interface and offers setup help when it is unavailable. See [macOS installation, building and verification](Harness/macos/README.md).
+
+### From a source checkout
 
 Give the repository URL and this prompt to Codex or another agent with local terminal and filesystem access.
 
@@ -105,7 +115,7 @@ This repository contains the workbench source, original workflow documents, role
 ```bash
 Runtime/venv/bin/python scripts/verify_onboarding.py
 Runtime/venv/bin/python -m pytest Harness/tests -q
-node --test Harness/tests/native-inspection.test.mjs
+node --test Harness/tests/*.test.mjs
 cd Harness/studio && npm run build
 ```
 

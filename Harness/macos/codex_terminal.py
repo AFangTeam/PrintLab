@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import pty
 import selectors
-import shutil
 import signal
 import struct
 import subprocess
@@ -41,12 +40,16 @@ def prepare_environment(executable):
     return env
 
 
-def chatgpt_signed_in(executable, env):
+def login_state(executable, env):
     result = subprocess.run(
         [executable, "login", "status"], stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10, env=env,
     )
-    return result.returncode == 0 and b"Logged in using ChatGPT" in result.stdout
+    if result.returncode == 0:
+        if b"Logged in using ChatGPT" in result.stdout:
+            return "connected"
+        return "other-login"
+    return "signed-out" if b"not logged in" in result.stdout.lower() else "failed"
 
 
 def stop_child(pid):
@@ -64,7 +67,7 @@ def stop_child(pid):
             time.sleep(.025)
 
 
-def relay(fd):
+def relay(fd, *, interactive):
     frames = b""
     pending = bytearray()
     os.set_blocking(fd, False)
@@ -88,7 +91,7 @@ def relay(fd):
                             continue
                         if message.get("type") == "resize":
                             resize(fd, message.get("cols"), message.get("rows"))
-                        elif message.get("type") == "input" and isinstance(message.get("data"), str):
+                        elif interactive and message.get("type") == "input" and isinstance(message.get("data"), str):
                             pending.extend(message["data"].encode("utf-8", errors="replace"))
                     if len(frames) > 131072 or len(pending) > 262144:
                         return False
@@ -103,7 +106,10 @@ def relay(fd):
                             raise
                         if not data:
                             return True
-                        emit("output", data=base64.b64encode(data).decode("ascii"))
+                        # A login can print a temporary sign-in link. Leave it
+                        # with Codex, outside of the WebView and its scrollback.
+                        if interactive:
+                            emit("output", data=base64.b64encode(data).decode("ascii"))
                     if events & selectors.EVENT_WRITE and pending:
                         try:
                             del pending[:os.write(fd, pending)]
@@ -113,7 +119,7 @@ def relay(fd):
                             selector.modify(fd, selectors.EVENT_READ)
 
 
-def run_pty(argv, env, cols, rows):
+def run_pty(argv, env, cols, rows, *, interactive=True):
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -124,7 +130,7 @@ def run_pty(argv, env, cols, rows):
         os._exit(127)
     exited = False
     try:
-        if relay(fd):
+        if relay(fd, interactive=interactive):
             result = os.waitpid(pid, 0)[1]
             exited = True
             return os.waitstatus_to_exitcode(result)
@@ -136,24 +142,28 @@ def run_pty(argv, env, cols, rows):
 
 
 def main():
-    preferred, action, cols, rows = sys.argv[1:]
-    executable = preferred if preferred and os.access(preferred, os.X_OK) else shutil.which("codex")
-    if not executable:
+    executable, action, cols, rows = sys.argv[1:]
+    if not os.path.isfile(executable) or not os.access(executable, os.X_OK):
         emit("result", state="missing")
         return
     env = prepare_environment(executable)
     try:
         if action == "status":
-            emit("result", state="connected" if chatgpt_signed_in(executable, env) else "signed-out")
+            emit("result", state=login_state(executable, env))
         elif action == "login":
-            result = run_pty([executable, "login"], env, int(cols), int(rows))
-            emit("result", state="connected" if result == 0 and chatgpt_signed_in(executable, env) else "login-failed")
-        elif action == "terminal":
-            if not chatgpt_signed_in(executable, env):
-                emit("result", state="signed-out")
+            result = run_pty([executable, "login"], env, int(cols), int(rows), interactive=False)
+            success = result == 0 and login_state(executable, env) == "connected"
+            emit("result", state="connected" if success else "login-failed")
+        elif action in {"terminal", "resume"}:
+            state = login_state(executable, env)
+            if state != "connected":
+                emit("result", state=state)
                 return
-            result = run_pty([executable], env, int(cols), int(rows))
+            argv = [executable, "resume"] if action == "resume" else [executable]
+            result = run_pty(argv, env, int(cols), int(rows))
             emit("result", state="ended" if result == 0 else "terminal-failed")
+        else:
+            emit("result", state="failed")
     except (OSError, subprocess.SubprocessError):
         emit("result", state="failed")
 

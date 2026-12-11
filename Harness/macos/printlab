@@ -1,6 +1,26 @@
 #!/bin/sh
 set -eu
-resources=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+launcher=$0
+if [ -L "$launcher" ]; then
+  # The workspace link is absolute. Keep CLI reads and writes in its workspace.
+  case "$launcher" in
+    */Harness/bin/printlab|Harness/bin/printlab)
+      PRINTLAB_DESKTOP_WORKSPACE=$(CDPATH= cd -- "$(dirname -- "$launcher")/../.." && pwd -P)
+      export PRINTLAB_DESKTOP_WORKSPACE
+      ;;
+  esac
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher="$(dirname -- "$launcher")/$target" ;;
+  esac
+fi
+resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/.." && pwd)
 workspace=${PRINTLAB_DESKTOP_WORKSPACE:-"$HOME/Library/Application Support/PrintLab/Workspace"}
-exec "$resources/Python/bin/python3.12" -I -B \
+python="$resources/Python/bin/python3.12"
+# Optional geometry packages live outside the signed application.
+case "${1:-}" in
+  ingest-model|preview) python=${PRINTLAB_MODEL_PYTHON:-"$python"} ;;
+esac
+exec "$python" -I -B \
   "$resources/Workbench/Harness/macos/desktop.py" cli "$workspace" "$@"

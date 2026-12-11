@@ -2,7 +2,13 @@
 
 Use the [Windows guide](WINDOWS.md) on Windows. The commands below target Mac.
 
-## Prerequisites
+## Standalone macOS app
+
+On macOS 14 or later, drag PrintLab from the DMG to Applications, then open it there. It brings its own workbench, Python, PrintLab CLI and Codex CLI. Use **Studio → Open Workspace Folder** for configuration and **New Idea → Create project** to begin. In **Codex Terminal**, use **Sign in with ChatGPT** or open the terminal with your existing ChatGPT login.
+
+Skip the checkout steps below when using the DMG. The [macOS guide](../Harness/macos/README.md) covers the workspace location, optional tools, troubleshooting and package verification.
+
+## Source checkout prerequisites
 
 macOS 14+, Python 3.11+, Node.js 22+ (including npm), Git and an agent with local terminal/filesystem access. Install the workbench first, then add modeling and device connections individually. Original-author links are listed in `DEPENDENCIES.md`.
 
@@ -21,7 +27,7 @@ If Python is too old, install Python 3.11+ and run `PRINTLAB_PYTHON=/path/to/pyt
 
 ## Let the agent take over
 
-See the [user interaction guide](GETTING_STARTED.md) and [agent onboarding guide](AGENT_START.md) for actions and completion criteria. The workbench UI is currently Chinese; [language coverage](LANGUAGE.md) distinguishes translated instructions from remaining UI/reference work.
+See the [user interaction guide](GETTING_STARTED.md) and [agent onboarding guide](AGENT_START.md) for actions and completion criteria. Switch between English and Simplified Chinese in the toolbar. [Language coverage](LANGUAGE.md) explains how the UI treats saved records and device labels.
 
 Open this repository in Codex and use the README's installation prompt. Fill actual goals/preferences into `Context/profile.md`, choose an available model and record model preferences in `Context/agent-policy.json`. See `ROLES.md` for role prompts.
 
@@ -49,13 +55,13 @@ Keep API keys in restricted local files, never public issues or logs. PrintLab a
 ## Install modeling and slicing tools
 
 - **Text-to-CAD:** Install the Codex plugin independently using its original project's instructions. Verify current help, modeling, export and the CAD viewer before starting a real object. `Harness/bin/text2cad` calls an installed `cad` or `cadgen`; `PRINTLAB_CAD_COMMAND` can select an executable.
-- **CadQuery export:** To use PrintLab's `build --engine cadquery`, independently install `cadquery`, `trimesh`, `numpy` and `pillow` in the local environment: `Runtime/venv/bin/python -m pip install cadquery trimesh numpy pillow`. Record actual versions in the project's tool record.
+- **CadQuery and geometry import**. For a source checkout, install the optional model dependencies with `Runtime/venv/bin/python -m pip install -e './Harness[models]'`. These include NetworkX and lxml for 3MF export. Record actual versions in the project's tool record.
 - **Blender:** Install from the official source. `blender_path` defaults to `/Applications/Blender.app/Contents/MacOS/Blender` in `Runtime/config.json`.
 - **Bambu Studio:** Install from its official source, log in and connect the user's device. `slicer_path` defaults to `/Applications/BambuStudio.app/Contents/MacOS/BambuStudio`. Read slicing profiles from this local installation.
 
 See [Studio setup](STUDIO_SETUP.md) for paths, profile parsing and offline slicing checks. After tools are ready, run `doctor` and verify real dimensions, units, export and preview in a temporary project. Current build engines are CadQuery/Blender. A Text-to-CAD STEP can pass through the matching CadQuery export path; retain source scripts and inputs.
 
-## Optional Mac window
+## Optional Mac window for a checkout
 
 With Xcode Command Line Tools installed, run `zsh Harness/macos/build.sh` to create `Runtime/macos-build/PrintLab.app`. Move it to your applications directory if desired. It uses the local port-8018 workbench, so keep `scripts/start.sh` running. Rebuild after moving the workspace because the app records its actual path.
 

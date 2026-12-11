@@ -1,5 +1,16 @@
 # 独立连接 Bambuddy
 
+## From the standalone workbench
+
+Open **Devices**. If a Bambuddy web page is available, **Open print manager** opens it in your browser. PrintLab checks the configured address again at click time. With the default local setting, it also checks port 8000. An unavailable manager leads to setup. Discovery reads the web page without an API key and leaves the saved API address unchanged.
+
+1. Install and start Bambuddy using its [installation guide](https://wiki.bambuddy.cool/getting-started/installation/). Confirm the web address in a browser and add your printer in Bambuddy.
+2. In PrintLab, choose **Studio → Open Workspace Folder**. Set `bambuddy_url` and the numeric `printer_id` in `Runtime/config.json`. Use the actual address, including a base path if applicable. Keep credentials out of the URL.
+3. Save a dedicated read-only key in the existing `read_api_key` field of `Runtime/private/bambuddy.json`. Keep the file private. Do not paste keys in chat or change the write key for this step.
+4. Choose **Refresh status**. Verify the device and materials before relying on them. A reachable web interface alone confirms neither API access nor a connected printer.
+
+You can still save projects and review local prepared prints and captured history while Bambuddy is offline.
+
 PrintLab 通过 HTTP API 读取独立运行的 Bambuddy。当前适配验证版本为 `v1.2.5.7`，源码提交 `188df76f8a7342542c0876dac68990ea2a8c8313`。请从原作者获取并按对应操作系统的安装方式运行。[官方安装说明](https://wiki.bambuddy.cool/getting-started/installation/)
 
 ## 首次连接

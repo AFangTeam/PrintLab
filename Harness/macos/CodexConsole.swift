@@ -14,6 +14,7 @@ final class CodexConsole {
     private var output: FileHandle?
     private var buffer = Data()
     private var result: [String: Any]?
+    private(set) var sessionActive = false
 
     init?(workspace: URL, deliver: @escaping ([String: Any]) -> Void) {
         guard let resources = Bundle.main.resourceURL else { return nil }
@@ -30,13 +31,14 @@ final class CodexConsole {
         guard let identifier = message["id"] as? String, let id = UUID(uuidString: identifier),
               let action = message["action"] as? String else { return }
         switch action {
-        case "status", "login", "terminal":
+        case "status", "login", "terminal", "resume":
             start(id, action, message)
         case "input":
-            guard owner == id, let data = message["data"] as? String, data.utf8.count <= 16384 else { return }
+            guard sessionActive, owner == id, let data = message["data"] as? String,
+                  data.utf8.count <= 16384 else { return }
             write(["type": "input", "data": data])
         case "resize":
-            guard owner == id, let size = dimensions(message) else { return }
+            guard sessionActive, owner == id, let size = dimensions(message) else { return }
             write(["type": "resize", "cols": size.0, "rows": size.1])
         case "stop":
             guard owner == id else { return }
@@ -62,6 +64,8 @@ final class CodexConsole {
         let child = Process()
         let inputPipe = Pipe()
         let outputPipe = Pipe()
+        // A final keystroke or resize can race a PTY exit.
+        _ = fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         let executable = resources.appendingPathComponent("Codex/bin/codex")
         child.executableURL = python
         child.arguments = ["-I", "-B", helper.path, executable.path, action, String(cols), String(rows)]
@@ -89,6 +93,7 @@ final class CodexConsole {
             try child.run()
             owner = id
             process = child
+            sessionActive = action == "terminal" || action == "resume"
             input = inputPipe.fileHandleForWriting
             output = reader
         } catch {
@@ -137,6 +142,7 @@ final class CodexConsole {
         output = nil
         input = nil
         process = nil
+        sessionActive = false
         owner = nil
         result = nil
         buffer.removeAll()

@@ -1,7 +1,8 @@
 import {diagnostic, t} from './i18n';
 import React, {useEffect, useState} from 'react';
-import {Check, Copy, ArrowRight} from 'lucide-react';
+import {Check, Copy, ArrowRight, SquareTerminal} from 'lucide-react';
 import './onboarding.css';
+import {hasCodexTerminal} from './desktop';
 
 const roleStates = {
   pending: 'Pending creation',
@@ -10,7 +11,7 @@ const roleStates = {
   introduced: 'Introduced and briefed',
 };
 
-export default function Onboarding({onNavigate, onDocument}) {
+export default function Onboarding({onNavigate, onDocument, onCodex}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
@@ -53,10 +54,15 @@ export default function Onboarding({onNavigate, onDocument}) {
   return <div className="onboarding-page">
     <header className="page-heading">
       <div><h1>{t("Setup & Team")}</h1><p>{t("Review the printer, team roles, and shared workspace.")}</p></div>
-      {data && <button className="button primary" onClick={copySetup}>
+      {data && <div className="setup-actions">
+        {hasCodexTerminal && <button className="button primary" onClick={() => onCodex({kind: 'setup'})}>
+          <SquareTerminal size={17}/>{t('Set up with Codex')}
+        </button>}
+        <button className={hasCodexTerminal ? 'text-link' : 'button primary'} onClick={copySetup}>
         {copied ? <Check size={17}/> : <Copy size={17}/>}
         {copied ? t("Copied. Paste into the setup chat") : t("Copy setup instructions")}
-      </button>}
+        </button>
+      </div>}
     </header>
     {error && <div role="alert" className="inline-error">{t(error)}. {data ? t("Showing the last loaded information.") : t("Refresh to try again.")}</div>}
     {!data && !error && <p className="muted">{t("Loading workspace setup…")}</p>}

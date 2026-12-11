@@ -25,13 +25,23 @@ assert "OPENAI_API_KEY" not in os.environ
 assert "CODEX_ACCESS_TOKEN" not in os.environ
 session = Path("connected")
 if sys.argv[1:] == ["login", "status"]:
-    print("Logged in using ChatGPT" if session.exists() else "Logged in using an API key")
+    if session.exists():
+        print("Logged in using ChatGPT")
+    elif Path("other").exists():
+        print("Logged in using an API key")
+    else:
+        print("Not logged in")
+        sys.exit(1)
 elif sys.argv[1:] == ["login"]:
     assert os.isatty(0) and os.isatty(1)
     print("Simulated browser sign-in", flush=True)
+    if Path("fail").exists():
+        sys.exit(1)
     session.touch()
 else:
-    assert sys.argv[1:] == []
+    assert sys.argv[1:] in ([], ["resume"])
+    if sys.argv[1:]:
+        print("Session picker", flush=True)
     assert os.isatty(0) and os.isatty(1)
     print("Codex ready", flush=True)
     print("Received", input())
@@ -81,9 +91,9 @@ def test_requires_chatgpt_login_and_relays_a_resizable_terminal(fake_codex, monk
 
     with open_process(fake_codex, "login") as worker:
         try:
-            expect_output(worker, b"Simulated browser sign-in")
             assert worker.wait(timeout=8) == 0
-            assert json.loads(worker.stdout.read())["state"] == "connected"
+            # The browser handoff URL must never enter the WebView.
+            assert json.loads(worker.stdout.read()) == {"type": "result", "state": "connected"}
         finally:
             if worker.poll() is None:
                 worker.stdin.close()
@@ -102,3 +112,40 @@ def test_requires_chatgpt_login_and_relays_a_resizable_terminal(fake_codex, monk
             if worker.poll() is None:
                 worker.stdin.close()
                 worker.wait(timeout=8)
+
+
+@pytest.mark.parametrize("action", ["status", "terminal", "resume"])
+def test_distinguishes_an_existing_non_chatgpt_login(fake_codex, action):
+    (fake_codex.parent / "other").touch()
+    with open_process(fake_codex, action) as worker:
+        output, _ = worker.communicate(timeout=8)
+        assert json.loads(output)["state"] == "other-login"
+    assert not (fake_codex.parent / "connected").exists()
+
+
+def test_failed_browser_handoff_is_retryable_without_exposing_output(fake_codex):
+    (fake_codex.parent / "fail").touch()
+    with open_process(fake_codex, "login") as worker:
+        try:
+            assert worker.wait(timeout=8) == 0
+            assert json.loads(worker.stdout.read()) == {"type": "result", "state": "login-failed"}
+        finally:
+            if worker.poll() is None:
+                worker.stdin.close()
+                worker.wait(timeout=8)
+
+
+def test_resume_picker_stops_when_native_pipe_closes(fake_codex):
+    (fake_codex.parent / "connected").touch()
+    with open_process(fake_codex, "resume") as worker:
+        try:
+            expect_output(worker, b"Session picker")
+        finally:
+            worker.stdin.close()
+            assert worker.wait(timeout=8) == 0
+
+
+def test_missing_bundled_executable_does_not_start_an_unrelated_cli(tmp_path):
+    with open_process(tmp_path / "missing", "status") as worker:
+        output, _ = worker.communicate(timeout=8)
+        assert json.loads(output)["state"] == "missing"

@@ -4,6 +4,7 @@ import WebKit
 @MainActor
 final class BundledWorkbench {
     let workspace: URL
+    var onUnexpectedExit: (() -> Void)?
     private let script: URL
     private let python: URL
     private var process: Process?
@@ -56,6 +57,12 @@ final class BundledWorkbench {
         child.standardInput = pipe
         child.standardOutput = output
         child.standardError = output
+        child.terminationHandler = { [weak self] child in
+            DispatchQueue.main.async {
+                guard let self, self.process === child else { return }
+                self.onUnexpectedExit?()
+            }
+        }
         try child.run()
         input = pipe
         process = child
@@ -71,7 +78,7 @@ final class BundledWorkbench {
 }
 
 @MainActor
-final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, WKScriptMessageHandler {
+final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate, WKScriptMessageHandler, WKDownloadDelegate {
     private var window: NSWindow!
     private var web: WKWebView!
     private var codexConsole: CodexConsole?
@@ -82,22 +89,34 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
     private var readinessGeneration = 0
     private let languageKey = "PrintLabInterfaceLanguage"
+    private let themeKey = "PrintLabInterfaceTheme"
+    private var theme: String { UserDefaults.standard.string(forKey: themeKey) == "dark" ? "dark" : "light" }
     private var language: String { UserDefaults.standard.string(forKey: languageKey) == "zh-CN" ? "zh-CN" : "en" }
 
     private func localized(_ english: String, _ chinese: String) -> String {
         language == "zh-CN" ? chinese : english
     }
 
-    private func injectLanguage(_ controller: WKUserContentController) {
+    private func injectPreferences(_ controller: WKUserContentController) {
         controller.removeAllUserScripts()
         let availability = codexConsole != nil ? "true" : "false"
-        let script = "window.printlabLanguage = '\(language)'; window.printlabCodex = \(availability)"
+        let script = "window.printlabLanguage = '\(language)'; window.printlabTheme = '\(theme)'; window.printlabCodex = \(availability)"
         controller.addUserScript(WKUserScript(source: script,
                                              injectionTime: .atDocumentStart, forMainFrameOnly: true))
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, internalURL(url) else { return }
+        guard message.frameInfo.isMainFrame,
+              let url = message.frameInfo.request.url, isWorkbench(url),
+              let page = web.url, isWorkbench(page) else { return }
+        if message.name == "printlabTheme" {
+            guard let next = message.body as? String,
+                  ["light", "dark"].contains(next), next != theme else { return }
+            UserDefaults.standard.set(next, forKey: themeKey)
+            injectPreferences(userContentController)
+            updateAppearance()
+            return
+        }
         if message.name == "printlabCodex" {
             if let action = message.body as? [String: Any] { codexConsole?.receive(action) }
             return
@@ -105,7 +124,7 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         guard message.name == "printlabLanguage",
               let next = message.body as? String, ["en", "zh-CN"].contains(next), next != language else { return }
         UserDefaults.standard.set(next, forKey: languageKey)
-        injectLanguage(userContentController)
+        injectPreferences(userContentController)
         setupMenus()
     }
 
@@ -120,8 +139,9 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         setupMenus()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
-        injectLanguage(config.userContentController)
+        injectPreferences(config.userContentController)
         config.userContentController.add(self, name: "printlabLanguage")
+        config.userContentController.add(self, name: "printlabTheme")
         if codexConsole != nil { config.userContentController.add(self, name: "printlabCodex") }
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
@@ -134,10 +154,19 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentView = web
+        updateAppearance()
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        bundled?.onUnexpectedExit = { [weak self] in
+            // Keep the existing page and any draft intact until the user reconnects.
+            self?.web.evaluateJavaScript("window.dispatchEvent(new Event('printlab:disconnected'))")
+        }
         connect()
+    }
+
+    private func updateAppearance() {
+        window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
     }
 
     private func setupMenus() {
@@ -158,15 +187,22 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         }
         let viewItem=NSMenuItem();bar.addItem(viewItem)
         let view=NSMenu(title:localized("Studio", "工作室"));viewItem.submenu=view
-        for (index,pair) in [(localized("Overview", "总览"),"overview"),(localized("Projects", "项目图册"),"projects"),(localized("Shopping List", "购物清单"),"shop"),(localized("Library", "资料与经验"),"library"),(localized("Device & Materials", "设备与材料"),"device")].enumerated() {
-            let item=view.addItem(withTitle:pair.0,action:#selector(goToSection(_:)),keyEquivalent:String(index+1))
-            item.representedObject=pair.1;item.target=self
-        }
-        if codexConsole != nil {
-            let terminal = view.addItem(withTitle: localized("Codex Terminal", "Codex 终端"),
-                                        action: #selector(goToSection(_:)), keyEquivalent: "6")
-            terminal.representedObject = "codex"
-            terminal.target = self
+        var sections = [
+            (localized("Overview", "总览"), "overview", "1"),
+            (localized("Setup & Team", "配置与队伍"), "onboarding", "7"),
+            (localized("Prepared Prints", "待打印"), "prepared", "8"),
+            (localized("Projects", "项目"), "projects", "2"),
+            (localized("Print History", "打印历史"), "history", "9"),
+            (localized("Favorites", "灵感收藏"), "favorites", "0"),
+            (localized("Shopping List", "购物清单"), "shop", "3"),
+            (localized("Library", "资料与经验"), "library", "4"),
+            (localized("Device & Materials", "设备与材料"), "device", "5")
+        ]
+        if codexConsole != nil { sections.append((localized("Codex Terminal", "Codex 终端"), "codex", "6")) }
+        for (title, section, key) in sections {
+            let item = view.addItem(withTitle: title, action: #selector(goToSection(_:)), keyEquivalent: key)
+            item.representedObject = section
+            item.target = self
         }
         view.addItem(.separator())
         let reload=view.addItem(withTitle:localized("Reload", "重新载入"),action:#selector(reload),keyEquivalent:"r");reload.target=self
@@ -186,11 +222,27 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     @objc private func goToSection(_ item:NSMenuItem) {
         guard let section=item.representedObject as? String else{return}
         window.makeKeyAndOrderFront(nil)
-        if let baseURL, let target = URL(string: "#/\(section)", relativeTo: baseURL) {
-            web.load(URLRequest(url: target.absoluteURL))
+        guard let page = web.url, isWorkbench(page) else {
+            if confirmEndSession() { connect(route: "/" + section) }
+            return
         }
+        // A same-document route change preserves the live terminal and forms.
+        web.callAsyncJavaScript("location.hash = '/' + section", arguments: ["section": section],
+                                in: nil, in: .page, completionHandler: nil)
     }
-    @objc private func reload(){connect()}
+    private func confirmEndSession() -> Bool {
+        guard codexConsole?.sessionActive == true else { return true }
+        let alert = NSAlert()
+        alert.messageText = localized("End the active Codex session?", "结束当前 Codex 会话？")
+        alert.informativeText = localized("This will interrupt any work in progress in the terminal.",
+                                          "这将中断终端内正在进行的工作。")
+        alert.addButton(withTitle: localized("Keep session", "保留会话"))
+        alert.addButton(withTitle: localized("End session", "结束会话"))
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+    @objc private func reload() {
+        if confirmEndSession() { connect() }
+    }
     @objc private func openInBrowser() {
         if let url = web.url, internalURL(url) {
             NSWorkspace.shared.open(url)
@@ -212,8 +264,10 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         proc.standardOutput=FileHandle.nullDevice;proc.standardError=FileHandle.nullDevice
         try? proc.run()
     }
-    private func connect() {
-        let destination=web.url.flatMap{internalURL($0) ? $0:nil}
+    private func connect(route: String? = nil) {
+        codexConsole?.stop()
+        // The server may restart on a different port. Restore only the hash route.
+        let destination = route ?? web.url?.fragment
         readinessGeneration+=1
         let generation=readinessGeneration
         message(localized("Opening the workbench", "正在打开工作台"), detail:localized("Loading local projects and materials…", "正在读取本地项目与材料…"), retry:false)
@@ -226,7 +280,7 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         if bundled == nil { startExistingService("com.afang.printlab.studio") }
         checkReady(attempt:0,generation:generation,destination:destination)
     }
-    private func checkReady(attempt:Int,generation:Int,destination:URL?) {
+    private func checkReady(attempt:Int,generation:Int,destination:String?) {
         guard readinessGeneration == generation else { return }
         guard let baseURL else {
             retryCheck(attempt: attempt, generation: generation, destination: destination)
@@ -241,16 +295,16 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
                 guard let self=self,self.readinessGeneration==generation else{return}
                 if ready {
                     if self.bundled == nil { self.startExistingService("com.afang.printlab.bambuddy") }
-                    let home = URL(string: "#/overview", relativeTo: baseURL)!.absoluteURL
-                    let target = destination.flatMap { self.internalURL($0) ? $0 : nil } ?? home
-                    self.web.load(URLRequest(url:target))
+                    var target = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+                    target?.fragment = destination?.hasPrefix("/") == true ? destination : "/overview"
+                    self.web.load(URLRequest(url: target?.url ?? baseURL))
                 } else {
                     self.retryCheck(attempt: attempt, generation: generation, destination: destination)
                 }
             }
         }.resume()
     }
-    private func retryCheck(attempt: Int, generation: Int, destination: URL?) {
+    private func retryCheck(attempt: Int, generation: Int, destination: String?) {
         guard attempt < 30 else { unavailable(); return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             self.checkReady(attempt: attempt + 1, generation: generation, destination: destination)
@@ -274,27 +328,78 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     private func internalURL(_ url:URL)->Bool {
         guard let baseURL else { return false }
         return url.scheme == baseURL.scheme && url.host == baseURL.host && url.port == baseURL.port
+            && url.user == nil && url.password == nil
+    }
+    private func isWorkbench(_ url: URL) -> Bool {
+        internalURL(url) && ["/", "/index.html"].contains(url.path)
+    }
+    private func isArtifact(_ url: URL) -> Bool {
+        internalURL(url) && (url.path.hasPrefix("/api/files/") || url.path.hasPrefix("/api/documents/"))
     }
     func webView(_ webView:WKWebView,decidePolicyFor navigationAction:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void) {
         guard let url=navigationAction.request.url else{decisionHandler(.cancel);return}
         if url.scheme=="printlab" {
-            if url.host=="retry" {connect()}
+            guard navigationAction.sourceFrame.isMainFrame else {decisionHandler(.cancel);return}
+            if url.host=="retry" {reload()}
             if url.host=="workspace" {openWorkspace()}
             decisionHandler(.cancel);return
         }
         if navigationAction.shouldPerformDownload {
-            NSWorkspace.shared.open(url);decisionHandler(.cancel);return
+            decisionHandler(isArtifact(url) ? .download : .cancel)
+            return
         }
-        if internalURL(url) || url.scheme=="about" {decisionHandler(.allow);return}
+        if isWorkbench(url) || url.scheme == "about" { decisionHandler(.allow); return }
+        if isArtifact(url) || (internalURL(url) && url.path.hasPrefix("/api/print-manager/")) {
+            NSWorkspace.shared.open(url)
+            decisionHandler(.cancel)
+            return
+        }
         if navigationAction.navigationType == .linkActivated, ["http","https"].contains(url.scheme ?? "") {NSWorkspace.shared.open(url)}
         decisionHandler(.cancel)
     }
     func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for navigationAction:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
         if let url=navigationAction.request.url {
-            if internalURL(url){web.load(URLRequest(url:url))}
-            else if ["http","https"].contains(url.scheme ?? ""){NSWorkspace.shared.open(url)}
+            if isWorkbench(url), let fragment = url.fragment {
+                webView.callAsyncJavaScript("location.hash = fragment", arguments: ["fragment": fragment],
+                                            in: nil, in: .page, completionHandler: nil)
+            } else if ["http", "https"].contains(url.scheme ?? "") { NSWorkspace.shared.open(url) }
         }
         return nil
+    }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping (URL?) -> Void) {
+        guard let url = response.url, isArtifact(url),
+              (response as? HTTPURLResponse)?.statusCode == 200 else {
+            completionHandler(nil)
+            downloadFailed()
+            return
+        }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = url.lastPathComponent
+        save.beginSheetModal(for: window) { result in
+            completionHandler(result == .OK ? save.url : nil)
+        }
+    }
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if (error as NSError).code != NSURLErrorCancelled { downloadFailed() }
+    }
+    private func downloadFailed() {
+        let alert = NSAlert()
+        alert.messageText = localized("Could not save this file.", "无法保存此文件。")
+        alert.informativeText = localized("Refresh the workbench and choose a new filename.",
+                                          "请刷新工作台后选择新的文件名。")
+        alert.beginSheetModal(for: window)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // A new document has no owner for the previous document's PTY.
+        codexConsole?.stop()
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        codexConsole?.stop()
+        unavailable()
     }
     func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) {
         if (error as NSError).code != NSURLErrorCancelled {message(localized("Page unavailable", "页面暂时无法打开"),detail:localized("Choose Studio > Reload to reconnect.", "请选择“工作室 → 重新载入”重新连接。"),retry:true)}
@@ -303,7 +408,11 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         window.makeKeyAndOrderFront(nil);return true
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        confirmEndSession() ? .terminateNow : .terminateCancel
+    }
     func applicationWillTerminate(_ notification: Notification) {
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "printlabTheme")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "printlabLanguage")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "printlabCodex")
         codexConsole?.stop()

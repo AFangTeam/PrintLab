@@ -23,22 +23,35 @@ from . import core, materials
 DEFAULT_URL = "http://127.0.0.1:8017"
 
 
+def service_url(value):
+    """Use the same credential-free base for the API, link probe and browser."""
+    if not isinstance(value, str) or re.search(r"[\x00-\x20\x7f\\?#]", value):
+        return None
+    try:
+        parsed = urlparse(value)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None or parsed.port == 0):
+            return None
+        # Check the port and host with the HTTP client's parser before use.
+        httpx.URL(value)
+    except (ValueError, httpx.InvalidURL):
+        return None
+    return value.rstrip("/")
+
+
 def print_manager_url(configured):
     """Find a reachable Bambuddy web frontend without sending API credentials."""
-    if not isinstance(configured, str):
+    primary = service_url(configured)
+    if not primary:
         return None
-    primary = configured.rstrip("/")
     candidates = [primary]
     if primary in {DEFAULT_URL, "http://localhost:8017"}:
         candidates.append("http://127.0.0.1:8000")
     with httpx.Client(timeout=1, follow_redirects=False, trust_env=False) as client:
         for url in candidates:
             try:
-                parsed = urlparse(url)
-                if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                    continue
                 with client.stream("GET", url + "/") as response:
-                    if response.status_code != 200 or "text/html" not in response.headers.get("content-type", ""):
+                    if response.status_code != 200 or "text/html" not in response.headers.get("content-type", "").lower():
                         continue
                     html = b""
                     for chunk in response.iter_bytes(chunk_size=4096):
@@ -55,9 +68,8 @@ def print_manager_url(configured):
 class Client:
     def __init__(self, write=False):
         cfg = core.config()
-        base = cfg.get("bambuddy_url", DEFAULT_URL).rstrip("/")
-        parsed = urlparse(base)
-        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        base = service_url(cfg.get("bambuddy_url", DEFAULT_URL))
+        if not base:
             raise core.WorkflowError("Invalid Bambuddy service URL")
         secret = core.read_json(core.ROOT / "Runtime/private/bambuddy.json", {})
         key = secret.get("write_api_key" if write else "read_api_key")

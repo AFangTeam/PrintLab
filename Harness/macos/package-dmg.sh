@@ -28,14 +28,19 @@ mkdir -p "$bundle/Harness/"{macos,printlab,studio} "$bundle/scripts" \
   "$seed/Library" "$seed/Harness/macos" "$notices/web" "$resources/bin"
 cp "$root/Harness/printlab/"*.py "$bundle/Harness/printlab/"
 cp "$source_dir/"{desktop.py,codex_terminal.py} "$bundle/Harness/macos/"
-cp "$root/Harness/"{serve.py,build_model.py,inspect-mcp.mjs,resolve_bambu_profiles.py} "$bundle/Harness/"
+cp "$root/Harness/"{pyproject.toml,serve.py,build_model.py,inspect-mcp.mjs,resolve_bambu_profiles.py} "$bundle/Harness/"
 cp -R "$root/Harness/studio/dist" "$bundle/Harness/studio/"
 cp "$root/scripts/init_workspace.py" "$bundle/scripts/"
 mkdir -p "$seed/scripts/inspector-dependencies"
 cp "$root/scripts/install_inspector.py" "$seed/scripts/"
 cp "$root/scripts/inspector-dependencies/"{package.json,package-lock.json} "$seed/scripts/inspector-dependencies/"
-cp "$root/AGENTS.md" "$root/README.md" "$seed/"
-cp -R "$root/"{Templates,config,docs,Skills} "$seed/"
+cp "$root/"{AGENTS.md,README.md,README.zh-CN.md,LICENSE.md,NOTICE.txt} "$seed/"
+mkdir -p "$seed/.agents/skills/printlab"
+cp "$root/.agents/skills/printlab/SKILL.md" "$seed/.agents/skills/printlab/"
+cp -R "$root/"{Templates,docs,Skills} "$seed/"
+# Never copy a working config directory into a distributable app.
+mkdir -p "$seed/config"
+cp "$root/config/"{agent-policy.json,profile.md,taste.md,team.md}.example "$seed/config/"
 mkdir -p "$seed/Context"
 for name in cad-master-design image-to-print lessons official-studio-dispatch workflow x2d-final-review; do
   cp "$root/Context/$name.md" "$seed/Context/"
@@ -44,7 +49,12 @@ for name in Materials Publishing References Shopping Taste; do
   mkdir -p "$seed/Library/$name"
   cp "$root/Library/$name/README.md" "$seed/Library/$name/"
 done
-cp "$source_dir/StudioBridge.swift" "$seed/Harness/macos/"
+cp "$source_dir/"{StudioBridge.swift,README.md} "$seed/Harness/macos/"
+find "$seed" -name '.DS_Store' -delete
+if [[ -n "$(find "$seed" -type l -print -quit)" ]]; then
+  print -u2 "Workspace templates must not contain symbolic links."
+  exit 1
+fi
 cp "$root/Harness/"{build_model.py,image3d_render.py,image3d_worker.py} "$seed/Harness/"
 install -m 755 "$source_dir/printlab" "$resources/bin/printlab"
 

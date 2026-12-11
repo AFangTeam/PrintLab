@@ -19,32 +19,103 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def verify_codex_terminal(browser, base):
-    page = browser.new_page()
+def verify_codex_terminal(browser, base, workspace, output):
+    page = browser.new_page(viewport={'width': 1100, 'height': 730})
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
     try:
         page.add_init_script("""
             window.printlabCodex = true;
             window.codexActions = [];
-            window.webkit = {messageHandlers: {printlabCodex: {
-                postMessage: ({id, action}) => {
-                    window.codexActions.push(action);
+            window.signedIn = false;
+            window.webkit = {messageHandlers: {
+                printlabLanguage: {postMessage: value => window.lastLanguage = value},
+                printlabTheme: {postMessage: value => window.lastTheme = value},
+                printlabCodex: {postMessage: message => {
+                    const {id, action} = message;
+                    window.codexActions.push(message);
                     const send = event => window.dispatchEvent(new CustomEvent('printlab:codex',
                         {detail: {id, action, ...event}}));
-                    if (action === 'status') queueMicrotask(() => send({type: 'result', state: 'signed-out'}));
-                    if (action === 'login') queueMicrotask(() => send({type: 'result', state: 'connected'}));
-                    if (action === 'terminal') queueMicrotask(() => send({type: 'output', data: btoa('Codex ready')}));
-                },
-            }}};
+                    const result = state => queueMicrotask(() => send({type: 'result', state}));
+                    if (action === 'status') result(window.signedIn ? 'connected' : 'signed-out');
+                    if (action === 'login') window.finishLogin = () => {window.signedIn = true; result('connected')};
+                    if (action === 'stop') result('stopped');
+                    if (action === 'terminal' || action === 'resume') {
+                        const label = action === 'resume' ? 'Session picker' : 'Codex ready';
+                        // Codex requests the synchronized-output mode before it draws.
+                        queueMicrotask(() => send({type: 'output', data: btoa('\\x1b[?2026$p' + label)}));
+                    }
+                }},
+            }};
         """)
+        def button(label):
+            return page.get_by_role('button', name=label, exact=True)
+
         page.goto(base)
-        page.get_by_role('link', name='Codex Terminal', exact=True).click()
-        page.get_by_role('button', name='Sign in with ChatGPT', exact=True).click()
+        button('New Idea').click()
+        dialog = page.get_by_role('dialog')
+        name = dialog.get_by_label('What do you want to make?')
+        expect(name).to_be_focused()
+        expect(button('Create project')).to_be_disabled()
+        name.fill('Cable holder 线夹')
+        dialog.get_by_label('What should it do?').fill('Route two cables')
+        dialog.get_by_label('Known dimensions or references').fill('间距 16 mm')
+        button('Create project').click()
+        expect(page.get_by_role('heading', name='Cable holder 线夹', exact=True)).to_be_visible()
+        expect(page.locator('main')).to_contain_text('间距 16 mm')
+        pid = page.url.rsplit('/', 1)[1]
+        project, = (workspace / 'Project').glob(pid + '-*')
+        assert '间距 16 mm' in (project / 'brief.md').read_text(encoding='utf-8')
+        assert not list((project / 'Print').iterdir())
+        page.set_viewport_size({'width': 320, 'height': 600})
+        tabs = page.get_by_role('tablist', name='Project contents')
+        assert tabs.evaluate('el => el.scrollWidth <= el.clientWidth')
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        page.set_viewport_size({'width': 1100, 'height': 730})
+        page.get_by_role('tab', name='Brief & Decisions').press('ArrowRight')
+        expect(page.get_by_role('tab', name='Files', exact=False)).to_have_attribute('aria-selected', 'true')
+        button('Continue in Codex').click()
+        expect(page.locator('.codex-draft')).to_contain_text('context ' + pid)
+        expect(page.locator('.codex-screen')).to_be_hidden()
+        button('Sign in with ChatGPT').click()
+        button('Cancel sign-in').click()
+        button('Sign in with ChatGPT').click()
+        page.evaluate('window.finishLogin()')
         expect(page.get_by_role('status')).to_contain_text('Codex is using this PrintLab workspace')
         expect(page.locator('.xterm-rows')).to_contain_text('Codex ready')
+        page.wait_for_function("window.codexActions.some(item => item.action === 'input')")
+        replies = page.evaluate("window.codexActions.filter(item => item.action === 'input').map(item => item.data)")
+        assert replies == ['\x1b[?2026;2$y'], "Expected only the terminal protocol reply before insert"
+        button('Insert prompt').click()
+        messages = page.evaluate("window.codexActions.filter(item => item.action === 'input').slice(1)")
+        assert len(messages) == 1 and 'context ' + pid in messages[0]['data']
+        assert '\n' not in messages[0]['data'] and '\r' not in messages[0]['data']
+        page.set_viewport_size({'width': 720, 'height': 560})
+        expect(page.locator('.sidebar-bottom button svg')).to_be_visible()
+        page.wait_for_function("window.codexActions.some(item => item.action === 'resize' && item.rows > 3)")
+        page.set_viewport_size({'width': 1100, 'height': 730})
         page.get_by_role('link', name='Overview', exact=True).click()
         page.get_by_role('link', name='Codex Terminal', exact=True).click()
         expect(page.locator('.xterm-rows')).to_contain_text('Codex ready')
-        assert page.evaluate("window.codexActions.filter(action => action === 'terminal').length") == 1
+        page.get_by_role('combobox', name='Language').select_option('zh-CN')
+        expect(page.locator('.xterm-rows')).to_contain_text('Codex ready')
+        assert page.evaluate('window.lastLanguage') == 'zh-CN'
+        page.get_by_role('combobox', name='界面语言').select_option('en')
+        button('Switch to dark mode').click()
+        assert page.evaluate('window.lastTheme') == 'dark'
+        assert page.evaluate("window.codexActions.filter(item => item.action === 'terminal').length") == 1
+        button('End session').click()
+        button('Resume a session').click()
+        expect(page.locator('.xterm-rows')).to_contain_text('Session picker')
+        button('End session').click()
+        expect(button('Open Codex terminal')).to_be_visible()
+        page.screenshot(path=str(output / 'codex-connected-dark.png'), animations='disabled')
+        page.get_by_role('link', name='Setup & Team').click()
+        button('Set up with Codex').click()
+        expect(page.locator('.codex-draft')).to_contain_text('onboarding status')
+        button('Dismiss prompt').click()
+        expect(page.locator('.codex-draft')).to_have_count(0)
+        assert errors == [], errors
     finally:
         page.close()
 
@@ -171,7 +242,8 @@ def main():
             else:
                 raise RuntimeError('Server startup timed out')
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch()
+                engine = os.environ.get('PRINTLAB_BROWSER_ENGINE', 'chromium')
+                browser = {'chromium': playwright.chromium, 'webkit': playwright.webkit}[engine].launch()
                 page = browser.new_page(viewport={'width': 1440, 'height': 1000})
                 failures = []
                 page.on('pageerror', lambda error: failures.append(str(error)))
@@ -207,7 +279,14 @@ def main():
                 page.route('**/api/overview', available_manager)
                 page.reload()
                 expect(page.get_by_role('link', name='Manage inventory')).to_have_attribute(
-                    'href', 'http://127.0.0.1:8000/bambuddy/inventory')
+                    'href', '/api/print-manager/inventory')
+                # The overview was populated while Bambuddy was reachable.
+                # On click the configured server is gone, so setup must load.
+                with page.expect_popup() as popup:
+                    page.get_by_role('link', name='Manage inventory').click()
+                fallback = popup.value
+                expect(fallback.get_by_role('heading', name='Bambuddy setup', exact=True)).to_be_visible()
+                fallback.close()
                 page.unroute('**/api/overview', available_manager)
                 checked = []
                 for route, title in [('onboarding', 'Setup & Team'), ('projects', 'Projects'), ('prepared', 'Prepared Prints'),
@@ -229,7 +308,7 @@ def main():
                 assert 'Unable to load' not in page.get_by_role('dialog').inner_text()
                 page.keyboard.press('Escape')
                 page.screenshot(path=str(output / 'onboarding-desktop.png'), full_page=True, animations='disabled')
-                page.goto(base + '/#/projects/' + project['id'])
+                page.goto(base + '/?project=' + project['id'])  # CLI bookmarks from earlier builds
                 page.get_by_role('heading', name='Windows 中文工作流验收', exact=True).wait_for()
                 expect(page.get_by_role('heading', name='Initial Requirements')).to_be_visible()
                 assert '验证用途与尺寸记录' in page.locator('main').inner_text()
@@ -255,10 +334,20 @@ def main():
                 page.get_by_role('heading', name='Projects', exact=True).wait_for()
                 page.screenshot(path=str(output / 'projects-mobile.png'), full_page=True, animations='disabled')
                 assert failures == [], failures
-                verify_codex_terminal(browser, base)
+                page.get_by_role('button', name='Open navigation').click()
+                button = page.get_by_role('button', name='User Guide')
+                expect(button).to_be_visible()
+                button.click()
+                expect(page.get_by_role('dialog', name='User Guide')).to_be_visible()
+                page.keyboard.press('Escape')
+                expect(page.get_by_role('dialog')).to_have_count(0)
+                expect(page.get_by_role('link', name='Codex Terminal')).to_have_count(0)
+                verify_codex_terminal(browser, base, workspace, output)
                 browser.close()
-            result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
+            result = {'ok': True, 'os': platform.platform(), 'python': sys.version, 'engine': engine,
                       'pages': checked, 'unicode_project': True, 'recovered_preview_images': 3, 'browser_errors': failures,
+                      'project_create': 'saved in UI and verified on disk',
+                      'codex_bridge': 'simulated login, draft, resize, navigation, language, theme, stop and resume',
                       'project_delete': 'cancelled, blocked while busy, confirmed, verified on disk and after reload',
                       'printing': 'synthetic data only'}
             (output / 'browser.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')

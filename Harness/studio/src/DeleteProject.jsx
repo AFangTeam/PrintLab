@@ -10,7 +10,7 @@ export default function DeleteProject({project, onDeleted}) {
   const [error, setError] = useState('');
 
   if (window.top !== window.self) {
-    return <a className="button secondary" href={location.href} target="_blank" rel="noopener noreferrer">{t("\n      Open in browser to delete project")}<ExternalLink size={16}/>
+    return <a className="button secondary" href={location.href} target="_blank" rel="noopener noreferrer">{t("Open in browser to delete project")}<ExternalLink size={16}/>
     </a>;
   }
 
@@ -41,7 +41,7 @@ export default function DeleteProject({project, onDeleted}) {
 
   return <>
     <button className="button secondary" onClick={() => {setError(''); dialog.current.showModal();}}>
-      <Trash2 size={16}/>{t("Delete project\n    ")}</button>
+      <Trash2 size={16}/>{t("Delete project")}</button>
     <dialog ref={dialog} className="modal delete-project-dialog" aria-labelledby="delete-project-title"
       aria-describedby="delete-project-scope" onCancel={event => {if (submitting.current) event.preventDefault();}}>
       <h2 id="delete-project-title">{t("Delete this project?")}</h2>

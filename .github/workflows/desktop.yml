@@ -51,8 +51,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & './${{ matrix.interpreter }}' scripts/verify_onboarding.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test Harness/tests/native-inspection.test.mjs
+          node --test Harness/tests/native-inspection.test.mjs Harness/tests/prepared-routing.test.mjs Harness/tests/i18n.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($IsMacOS) {
+            swiftc -parse-as-library -typecheck Harness/macos/PrintLab.swift Harness/macos/CodexConsole.swift -framework AppKit -framework WebKit
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Install isolated browser test dependencies
         run: |
           & './${{ matrix.interpreter }}' -m pip install playwright
