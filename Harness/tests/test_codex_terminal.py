@@ -1,6 +1,7 @@
 import base64
 import json
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 
@@ -14,8 +15,13 @@ HELPER = Path(__file__).resolve().parents[1] / "macos/codex_terminal.py"
 @pytest.fixture
 def fake_codex(tmp_path):
     executable = tmp_path / "codex"
+    script = tmp_path / "Test Codex 中文.py"
+    # macOS splits a shebang at the first space, including spaces in the venv path.
     executable.write_text(
-        f"#!{sys.executable}\n"
+        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -B {shlex.quote(str(script))} "$@"\n',
+        encoding="utf-8",
+    )
+    script.write_text(
         """
 import os
 from pathlib import Path
