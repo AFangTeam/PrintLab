@@ -109,7 +109,7 @@ def launched(executable, env, temp):
             wait_for(lambda: "Finished server process" in lines(), "the server to stop")
 
 
-def verify_installation(app, version, temp):
+def verify_installation(app, version, temp, install_inspector=False):
     workspace = temp / "Empty Workspace 中文"
     env = isolated_environment(temp, workspace)
     executable = app / "Contents/MacOS/PrintLab"
@@ -168,6 +168,24 @@ def verify_installation(app, version, temp):
         assert bad.returncode == 2, "A CLI error must propagate through the packaged launcher"
 
     assert command("preview", pid)["studio_url"] is None
+    if install_inspector:
+        # An older workspace may already have its own installer and stale lockfile.
+        old = workspace / "scripts/inspector-dependencies/package-lock.json"
+        old.parent.mkdir(parents=True, exist_ok=True)
+        old.write_text("previous workspace lockfile")
+        env["PATH"] = os.environ["PATH"]
+        try:
+            inspection = command("install-inspector")
+            assert inspection["available"] and inspection["executed"] is False
+            current = resources / "Workbench/scripts/inspector-dependencies/package-lock.json"
+            installed = workspace / "Runtime/third-party/bambu-inspector/package-lock.json"
+            assert installed.read_bytes() == current.read_bytes()
+            assert old.read_text() == "previous workspace lockfile"
+            assert command("doctor")["offline_inspector"]["available"]
+            run("codesign", "--verify", "--deep", "--strict", app)
+            print("Verified optional inspector, workspace preservation and app signature.", flush=True)
+        finally:
+            env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
     # Model a Finder move or upgrade leaving an old workspace symlink behind.
     assert cli.is_symlink()
     cli.unlink()
@@ -179,7 +197,8 @@ def verify_installation(app, version, temp):
         assert command("context", pid)["project_id"] == pid
         assert command("preview", pid)["studio_url"] == f"{base}/#/projects/{pid}"
     print("Verified WebKit startup, project, CLI handoff, shutdown, restart and saved configuration.", flush=True)
-    return {"version": version, "codex": codex, "live_manager": bool(manager), "offline_fallback": True}
+    return {"version": version, "codex": codex, "live_manager": bool(manager), "offline_fallback": True,
+            "offline_inspector": install_inspector}
 
 
 # Only the test application's CLI link is substituted. No browser login or API call is made.
@@ -272,6 +291,8 @@ def main():
     parser.add_argument("dmg", type=Path)
     parser.add_argument("--existing-codex", action="store_true",
                         help="Also open the bundled CLI with an existing ChatGPT login. No input is sent.")
+    parser.add_argument("--install-inspector", action="store_true",
+                        help="Install the separate npm inspector in the disposable workspace and test a file.")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run without -O to enable verification assertions.")
@@ -279,7 +300,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="PrintLab DMG verification ") as directory:
         temp = Path(directory).resolve()
         app, info = install(dmg, temp)
-        result = verify_installation(app, info["CFBundleShortVersionString"], temp)
+        result = verify_installation(app, info["CFBundleShortVersionString"], temp, args.install_inspector)
         verify_bridge(app, info, temp, args.existing_codex)
         run("codesign", "--verify", "--deep", "--strict", app)
     with dmg.open("rb") as image:

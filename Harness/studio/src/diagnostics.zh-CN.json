@@ -1,5 +1,6 @@
 {
   "messages": {
+    "Offline inspector unavailable. Run printlab install-inspector with Node.js 22+ and npm installed.": "无法使用离线检查器。请安装 Node.js 22 或更高版本和 npm，然后运行 printlab install-inspector。",
     " (project files unavailable)": "（项目文件待恢复）",
     "A Bambu Studio send copy is required.": "需要官方 Studio 发送副本",
     "A submission is active or its outcome is unknown. Verify the result before retrying.": "已有发送正在处理或结果不明，请先核对结果，不能重复发送",

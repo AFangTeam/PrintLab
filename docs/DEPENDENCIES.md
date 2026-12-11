@@ -6,6 +6,8 @@ The [DMG build](../Harness/macos/README.md) includes CPython 3.12.15 from [pytho
 
 Bambuddy, Bambu Studio, the file inspector and modeling tools are separate installations. The app connects to those tools only for the features that use them.
 
+The optional `printlab install-inspector` command installs `bambu-printer-mcp` 1.1.33 from the npm lockfile shipped with PrintLab. Its locked dependencies include `cross-spawn` 7.1.2 and `ws` 8.23.2. The command checks a synthetic local file and leaves printer configuration unchanged.
+
 ## 独立安装的工具
 
 PrintLab 发布包保留原创工作台、流程、适配接口与项目模板。下面的程序、插件、源码、权重和技能由使用者从原作者渠道下载，各自遵守原许可。

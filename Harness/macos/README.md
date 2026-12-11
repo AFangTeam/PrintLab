@@ -20,11 +20,11 @@ Codex starts in the workspace with its normal permissions and approval settings.
 
 **Devices** checks the configured [Bambuddy](../../docs/BAMBUDDY_SETUP.md) web interface and, for the default local address, the usual alternate port 8000. **Open print manager** checks availability again. If the server is unavailable, use **Set up Bambuddy** and **Refresh status**. Printer API access requires its own configuration. The web interface check uses no printer credentials.
 
-Bambuddy, Bambu Studio, modeling tools and the offline slicer inspector are separate installations. See [Setup](../../docs/SETUP.md) and [Printing](../../docs/PRINTING.md). With Node.js 22+ and npm installed, the packaged Python can run the workspace's optional inspector installer.
+Bambuddy, Bambu Studio, modeling tools and the offline slicer inspector are separate installations. See [Setup](../../docs/SETUP.md) and [Printing](../../docs/PRINTING.md). With Node.js 22+ and npm installed, use the workspace CLI to install or refresh the inspector. It uses the current app's dependency list, installs in the workspace and tests a synthetic file offline.
 
 ```sh
 cd "$HOME/Library/Application Support/PrintLab/Workspace"
-/Applications/PrintLab.app/Contents/Resources/Python/bin/python3.12 scripts/install_inspector.py
+./Harness/bin/printlab install-inspector
 ./Harness/bin/printlab doctor
 ```
 
@@ -56,6 +56,8 @@ uv run --no-project --python 3.12 python scripts/verify_macos_dmg.py Runtime/rel
 The first argument to `package-dmg.sh` optionally sets the output directory. The build downloads pinned dependencies, verifies the Codex archive, includes attribution under `Contents/Resources/Notices` and applies a local ad hoc signature. Public distribution requires a separate Developer ID signing and notarization workflow.
 
 Run the verifier in a logged-in graphical session. It opens temporary windows, mounts the DMG read-only, copies the app, checks its signature and starts the installed executable in an isolated workspace. It verifies the server, project creation, CLI handoff, configuration and relaunch. A separate test executable uses the production Swift delegate and the packaged resources to exercise WebKit, menu navigation, crash recovery, persisted language and theme, and a simulated Codex sign-in. The default uses an empty Codex home. Add `--existing-codex` to also open and close the real bundled terminal with a current ChatGPT login, without sending a prompt.
+
+With Node.js 22+ and npm, add `--install-inspector` to test a separate inspector install, check a synthetic file and verify the app signature again. This check also covers upgrading a workspace with an older dependency list.
 
 For a disposable workspace set `PRINTLAB_DESKTOP_WORKSPACE` before launching `PrintLab.app/Contents/MacOS/PrintLab` or `PrintLab.app/Contents/Resources/bin/printlab`. The workspace's `./Harness/bin/printlab` link always selects its own workspace.
 

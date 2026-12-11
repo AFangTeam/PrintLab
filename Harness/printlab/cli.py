@@ -208,6 +208,7 @@ def parser():
     route.add_argument('--bambuddy-permission', choices=['unknown', 'granted', 'declined'], default='unknown')
     route.add_argument('--keep-cloud', action='store_true', help='User explicitly wants to preserve cloud functions')
     sub.add_parser("doctor")
+    sub.add_parser("install-inspector", help="Install the optional npm inspector and check a synthetic file offline")
     r = sub.add_parser("review")
     r.add_argument("project")
     r.add_argument("--outcome", required=True, choices=["passed", "failed", "needs_changes"])
@@ -485,6 +486,9 @@ def main(argv=None, *, studio_url=None):
         elif a.command == 'history':
             from . import history
             result = history.view(force=a.refresh)
+        elif a.command == 'install-inspector':
+            from . import inspection
+            result = inspection.install()
         else:
             result = core.doctor()
         print(json.dumps(result, ensure_ascii=False, indent=2))

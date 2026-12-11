@@ -915,5 +915,5 @@ def doctor():
     try:
         inspector = inspection.self_test()
     except (WorkflowError, OSError) as error:
-        inspector = {"available": False, "error": str(error), "fix": "Run the workspace Python with scripts/install_inspector.py", "executed": False}
+        inspector = {"available": False, "error": str(error), "fix": "Run printlab install-inspector", "executed": False}
     return {"root": str(ROOT), "tools": {k: {"path": str(v) if v else None, "available": bool(v and v.is_file()), "verification": "file_exists_only"} for k, v in required.items()}, "offline_inspector": inspector, "printer_configured": cfg.get("printer_id") is not None, "context": context().get("loaded"), "missing_context": context().get("missing")}
