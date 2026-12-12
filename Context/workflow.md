@@ -38,6 +38,8 @@ Before final slicing or prepared registration, ensure `Exports/vNNN/model.glb` a
 
 ## Colors and final manufacture
 
+During design, read `printlab colors get PROJECT_ID` before proposing materials. Use the [design colors protocol](../docs/DESIGN_COLORS.md) and the workspace's `colors_*` MCP tools or CLI to define concept parts, propose inventory-based palettes and reread the user's confirmed design. Preserve named mesh nodes and recheck after geometry changes. A color confirmation does not authorize printing.
+
 Read current materials and actual loaded slots. Plan colors, part splits and surfaces using the user's choices. Show color choices on the actual model where possible; identify material names, colors and loaded/unloaded status. Evaluate orientation, support contact and removal access, color changes, nozzle roles and total time. Actually slice promising alternatives before choosing. See `x2d-final-review.md`.
 
 Deliver editable sources, geometry 3MF, the official Bambu project, sliced package and source records, clearly identifying each file's purpose. Read Bambu profiles from the user's installed official Studio and check the actual printer, nozzle, plate, material and AMS mapping. A generic material family does not establish the identity of a specialized support material.

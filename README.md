@@ -124,6 +124,10 @@ PrintLab-authored source and documentation use **PolyForm Noncommercial 1.0.0**.
 
 Original author is **AFangTeam / 阿方 (Eric)**. Independently installed third-party software retains its own license. [License](LICENSE.md) · [Required notices](NOTICE.txt) · [Project](https://github.com/AFangTeam/PrintLab)
 
+## Design colors · local preview
+
+Create a project from the workbench or open an existing one. In **设计配色**, click a part, pick a filament color and compare proposals on the model. Your agent can propose palettes before CAD through [MCP or the CLI](docs/DESIGN_COLORS.md). The browser keeps your confirmed choice separate from later drafts. Color decisions do not edit slices or authorize printing.
+
 ## v0.6.1 · Studio window recovery
 
 If Computer Use cannot reach Bambu Studio on macOS, use the [window diagnostic and recovery guide](docs/STUDIO_COMPUTER_USE.md). The helper now reports hidden windows and accessibility errors and waits for the preview to finish loading. Preview access does not extend automatic sending to A1 external spools or unverified Studio versions.

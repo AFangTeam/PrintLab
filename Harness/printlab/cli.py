@@ -17,6 +17,9 @@ def parser():
     color_commands.add_parser('mcp', help='Serve the design-only MCP tools on stdin/stdout')
     color_commands.add_parser('projects', help='List project IDs and revisions')
     color_commands.add_parser('get', help='Get parts, palette, proposals and the current edit token').add_argument('project')
+    color_check = color_commands.add_parser('check', help='Compare design colors with a saved slice without contacting the printer')
+    color_check.add_argument('project')
+    color_check.add_argument('job')
     color_edit = color_commands.add_parser('edit', help='Define concept parts, paint a draft or propose a scheme')
     color_edit.add_argument('project')
     color_edit.add_argument('--json', required=True, help='Change object with action (define, paint or propose) and latest token')
@@ -289,6 +292,8 @@ def main(argv=None):
                 return color_mcp.serve()
             if a.color_command == 'projects':
                 result = color_mcp.call('colors_projects', {})
+            elif a.color_command == 'check':
+                result = color_mcp.call('colors_check', {'project_id': a.project, 'job_id': a.job})
             elif a.color_command == 'get':
                 result = color_mcp.call('colors_get', {'project_id': a.project})
             else:

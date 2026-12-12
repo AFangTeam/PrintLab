@@ -20,6 +20,10 @@ class Get(Projects):
     project_id: str = Field(pattern=r'^P[0-9]{3,}$', description='ID returned by colors_projects.')
 
 
+class Check(Get):
+    job_id: str = Field(pattern=r'^J[\w-]+$', description='Existing print job ID for an offline slice color comparison.')
+
+
 class Change(Get):
     token: str = Field(min_length=1, description='Latest token from colors_get. On conflict, reread before editing.')
     note: str = Field(default='', max_length=240, description='Optional explanation for the person reviewing the colors.')
@@ -40,6 +44,7 @@ class Propose(Paint):
 
 TOOLS = {
     'colors_projects': (Projects, 'List local PrintLab project IDs and revisions.'),
+    'colors_check': (Check, 'Compare confirmed colors with one existing sliced plate. Read only. Never verifies part placement or grants approval.'),
     'colors_get': (Get, 'Read current part IDs, palette, choices, proposals and token. Use palette IDs or #RRGGBB strings in edits, never entire swatch objects.'),
     'colors_define': (Define, 'Define named parts during concept design, before modeling. Read back their IDs.'),
     'colors_paint': (Paint, 'Update selected draft parts. Prefer available palette IDs. Never approves colors or prints.'),
@@ -59,6 +64,9 @@ def call(name, arguments):
     if name == 'colors_projects':
         return colors.projects()
     pid = args.pop('project_id')
+    if name == 'colors_check':
+        from . import color_check
+        return color_check.check(pid, args['job_id'])
     if name == 'colors_get':
         return colors.get(pid)
     return colors.edit(pid, {'action': name.removeprefix('colors_'), **args}, actor='agent')
@@ -126,7 +134,7 @@ class Session:
         elif method == 'tools/list':
             result = {'tools': [
                 {'name': name, 'description': description, 'inputSchema': model.model_json_schema(),
-                 'annotations': {'readOnlyHint': name in ('colors_projects', 'colors_get')}}
+                 'annotations': {'readOnlyHint': name in ('colors_projects', 'colors_get', 'colors_check')}}
                 for name, (model, description) in TOOLS.items()]}
         elif method == 'tools/call':
             name = params.get('name')

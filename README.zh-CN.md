@@ -124,6 +124,10 @@ PrintLab 原创源码和文档采用 **PolyForm Noncommercial 1.0.0**。允许�
 
 当前机型与验证边界见 [支持范围](docs/MACHINE_SUPPORT.md)，发送与接续故障见 [排障指南](docs/TROUBLESHOOTING.md)。
 
+## 设计配色 · 本地预览
+
+在工作台新建或打开项目，进入「设计配色」。点部件，再点色块，直接在模型上比较几套方案。建模前也能通过 [MCP 或命令行](docs/DESIGN_COLORS.md)让 Agent 先规划分件和颜色。确认的方案会单独保留。确认配色只保存设计，不改切片、不启动打印。
+
 ## v0.6.1 · Studio 窗口恢复
 
 如果 macOS 的 Computer Use 找不到 Bambu Studio，请按[窗口诊断与恢复指南](docs/STUDIO_COMPUTER_USE.md)操作。助手能报告隐藏窗口和辅助功能读取错误，并等待预览加载完成。A1 外挂料和未经验证的 Studio 版本仍不支持自动发送。

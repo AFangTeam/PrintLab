@@ -65,7 +65,7 @@ def test_protocol_and_scope(workspace):
     assert messages[2]['result']['protocolVersion'] == '2025-11-25'
     tools = messages[3]['result']['tools']
     assert {x['name'] for x in tools} == {'colors_projects', 'colors_get', 'colors_define',
-                                          'colors_paint', 'colors_propose'}
+                                          'colors_paint', 'colors_propose', 'colors_check'}
     assert all(x['inputSchema']['additionalProperties'] is False for x in tools)
     assert messages[5]['error']['code'] == -32602
     assert all(m['result']['isError'] for m in messages[6:9])
@@ -122,4 +122,12 @@ def test_agent_cli_and_studio_share_one_design(workspace, monkeypatch):
     assert 'structuredContent' not in read['result']
     assert json.loads(read['result']['content'][0]['text'])['token'] == applied.json()['token']
     assert applied.json()['token'] != check['token']
+    assert not list(core.project_path('P001').glob('Print/*'))
+
+
+def test_agent_can_compare_but_not_send(workspace):
+    result = run(workspace, 'check', 'P001', 'Jtest')
+    _, mcp = run(workspace, 'mcp', lines=[*start(), tool(1, 'check', project_id='P001', job_id='Jtest')])
+    assert data(mcp) == result
+    assert result['status'] == 'unknown' and not result['print_authorized']
     assert not list(core.project_path('P001').glob('Print/*'))

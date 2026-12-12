@@ -111,3 +111,16 @@ def test_palette_filters_and_identity(design,monkeypatch):
     assert colors.get('P001')['assignments']['p0']['unavailable']
     with pytest.raises(core.WorkflowError):
         update(state,'paint',assignments={'p0':item['id']})
+
+
+def test_no_device_reference_colors(tmp_path,monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    monkeypatch.setattr(colors.bambuddy,'inventory',lambda:{'items':[]})
+    monkeypatch.setattr(colors.bambuddy,'device',lambda:{'state':'offline'})
+    core.new_project('纸灯')
+    data=colors.get('P001')
+    assert len(data['palette'])==12
+    sample=data['palette'][0]
+    assert sample['source']=='reference' and 'spool_id' not in sample
+    changed=update(data,'paint','agent',assignments={'p0':sample['id']})
+    assert changed['assignments']['p0']['source']=='reference'

@@ -49,7 +49,7 @@ function Chart({items, chosen, paint, part}){
     input.addEventListener('change',apply);
     return ()=>input.removeEventListener('change',apply);
   },[paint]);
-  const desc=c=>[colorName(c),c.name!==colorName(c)?c.name:null,c.material,c.series,c.number,c.loaded,c.hex].filter(Boolean).join(' · ');
+  const desc=c=>[colorName(c),c.name!==colorName(c)?c.name:null,c.material,c.series,c.number,c.loaded,c.hex!==c.name?c.hex:null].filter(Boolean).join(' · ');
   return <section className="cs-chart">
     <div className="cs-row"><h2>选择颜色</h2>{kinds.length>0 &&
       <label className="cs-filter"><select aria-label="筛选耗材" value={kind}
@@ -73,7 +73,7 @@ function Chart({items, chosen, paint, part}){
     <div className="cs-caption">{current?<><i className="cs-chip" style={{backgroundColor:current.hex}}/>
       <div><strong>{colorName(current)}</strong>
       <span>{[current.name!==colorName(current)?current.name:null,current.material,current.series,current.number,
-        current.source==='custom'?'自定义设计色':current.loaded|| (current.source==='chart'?'本地色卡':current.unavailable?'库存待核对':'库存')].filter(Boolean).join(' · ')}</span></div></>:
+        current.source==='reference'?'参考色 · 非库存':current.source==='custom'?'自定义设计色':current.loaded|| (current.source==='chart'?'本地色卡':current.unavailable?'库存待核对':'库存')].filter(Boolean).join(' · ')}</span></div></>:
       <span>{items.length?'点一下色块，给'+partName(part)+'换色。':'库存暂不可用，可点 ＋ 自定义设计色。'}</span>}</div>
   </section>;
 }
@@ -94,16 +94,17 @@ export default function ColorStudio({id}){
   }
   useEffect(()=>{
     let stopped=false,reading=false;
+    let refreshed=0;
     async function update(){
       if(reading||writing.current||document.hidden)return;
       reading=true;
       try{
         const old=live.current;
-        if(old && (await requestJson(base+'/token')).token===old.token)return;
+        if(old && Date.now()-refreshed<30000 && (await requestJson(base+'/token')).token===old.token)return;
         const next=await requestJson(base);
         if(stopped||writing.current||live.current!==old)return;
-        sync(next);setError('');
-        if(old)setNotice(next.history.at(-1)?.actor==='agent'?'Agent 的更新已同步':'已同步最新设计');
+        refreshed=Date.now();sync(next);setError('');
+        if(old&&old.token!==next.token)setNotice(next.history.at(-1)?.actor==='agent'?'Agent 的更新已同步':'已同步最新设计');
       }catch(e){if(!stopped)setError(e.message)}
       finally{reading=false}
     }
@@ -115,7 +116,7 @@ export default function ColorStudio({id}){
   },[base]);
   useEffect(()=>{if(notice){const t=setTimeout(()=>setNotice(''),3200);return()=>clearTimeout(t)}},[notice]);
   async function save(action, changes={}){
-    if(writing.current)return;
+    if(writing.current){setNotice('正在保存上一次修改，请稍后再选。');return;}
     writing.current=true;setBusy(true);setNotice('');setError('');
     try{
       if(!csrf.current)csrf.current=(await requestJson('/api/prepared/session')).csrf_token;
@@ -137,6 +138,7 @@ export default function ColorStudio({id}){
   const selectPart=key=>{select(key);setOriginal(false)};
   const canUndo=history.some(e=>e.before);
   const linked=jobs.filter(j=>j.revision===data.revision && j.artifact_sha256);
+  const reference=palette.some(c=>c.source==='reference');
   const snap=palette.some(c=>c.source==='chart')&&!palette.some(c=>c.source==='stock');
   return <div className="color-studio">
     <header className="cs-bar">
@@ -185,7 +187,7 @@ export default function ColorStudio({id}){
           <div className="cs-previous">{data.previous.parts.map(p=>{const c=(data.previous.confirmed||data.previous).assignments[p.id];
             return c?<span key={p.id}><i className="cs-chip" style={{background:c.hex}}/>{partName(p)} · {colorName(c)}</span>:null})}</div></div>}
         {Object.values(values).some(c=>c.unavailable)&&<p className="cs-foot">部分色卡的库存已有变化，请重新核对。</p>}
-        <div className="cs-foot">{snap?'本地色卡仅供试色。':''}确认只保存设计，不会启动打印。</div>
+        <div className="cs-foot">{reference?'参考色仅供设计，尚未匹配库存。':snap?'本地色卡仅供试色。':''}确认只保存设计，不会启动打印。</div>
         {locked&&linked.length>0&&<div className="cs-foot"><button className="cs-link" onClick={async()=>{
           try{setAudit(await requestJson(base+'/check/'+encodeURIComponent(linked[0].id)))}catch(e){setError(e.message)}
         }}>核对最近切片用色</button>{audit&&<p>{audit.message}</p>}</div>}
@@ -195,7 +197,7 @@ export default function ColorStudio({id}){
     {open&&<div className="cs-screen" onClick={()=>setOpen(false)}><aside className="cs-log" onClick={e=>e.stopPropagation()}>
       <div className="cs-row"><h2>配色记录</h2><button aria-label="关闭记录" onClick={()=>setOpen(false)}><X size={19}/></button></div>
       {history.length===0&&<p>还没有配色改动。</p>}
-      {[...history].reverse().map(h=><article key={h.at}><strong>{h.actor==='agent'?'Agent':'工作台'}{verbs[h.action]}</strong>
+      {[...history].reverse().map(h=><article key={h.at}><strong>{h.actor==='agent'?'Agent':'工作台'}{verbs[h.action]}{h.name?' · '+h.name:''}</strong>
         <span>{new Date(h.at).toLocaleString('zh-CN')}</span>{h.note&&<p>{h.note}</p>}</article>)}
       <button className="cs-link" onClick={()=>{save('reset');setOpen(false)}}>清空草稿颜色</button>
     </aside></div>}

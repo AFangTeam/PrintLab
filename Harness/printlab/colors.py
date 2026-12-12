@@ -3,7 +3,6 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-from pathlib import Path
 import re
 import struct
 from . import bambuddy, core
@@ -101,13 +100,21 @@ def palette():
         item = _swatch(row, 'chart')
         if item:
             result.append(item)
+    if not result:
+        # Design references work before a printer, inventory or network is configured.
+        references = [
+            ('白瓷', '#F6F5EF'), ('浅灰', '#BBC2C7'), ('石墨', '#343B44'), ('黑色', '#16191A'),
+            ('薄荷', '#A7D9C1'), ('青绿', '#238679'), ('海蓝', '#26669D'), ('群青', '#363877'),
+            ('紫藤', '#AFA0DB'), ('珊瑚', '#DA6557'), ('橙黄', '#ECA93F'), ('暖沙', '#D7B792'),
+        ]
+        return [dict(id=rgb, name=name, hex=rgb, source='reference') for name,rgb in references]
     return sorted(result, key=lambda s: (not s['loaded'], s['material'], s['name']))
 
 
 def _state(p):
     project = core.read_json(p/'project.json')
     rev = project.get('current_revision') or 'concept'
-    if rev != 'concept' and not re.fullmatch(r'v[0-9]+', rev):
+    if not isinstance(rev, str) or (rev != 'concept' and not re.fullmatch(r'v[0-9]+', rev)):
         raise core.WorkflowError('Invalid project revision')
     source = f'Exports/{rev}/model.glb'
     glb = core.safe_path(p, source, require_file=False)
@@ -143,10 +150,10 @@ def _present(state, swatches):
     return {**state, 'palette': swatches}
 
 
-def get(pid, *, with_palette=True):
+def get(pid, *, with_palette=True, swatches=None):
     p = core.project_path(pid)
     state, *_ = _state(p)
-    return _present(state, palette()) if with_palette else state
+    return _present(state, palette() if swatches is None else swatches) if with_palette else state
 
 
 def _label(value, length=80):
@@ -172,7 +179,7 @@ def _paint(parts, current, edits, swatches):
     return result
 
 
-def edit(pid, change, actor='agent'):
+def edit(pid, change, actor='agent', *, swatches=None):
     """Atomic compare-and-swap; a stale agent cannot silently undo an edit in Studio."""
     allowed = {'paint': {'assignments'}, 'propose': {'assignments','name'}, 'define': {'names'}}
     if actor == 'studio':
@@ -185,7 +192,8 @@ def edit(pid, change, actor='agent'):
         raise core.WorkflowError('Invalid color action or fields')
     note = _label(change['note'], 240) if change.get('note') != '' and 'note' in change else ''
     p = core.project_path(pid)
-    swatches = palette()
+    if swatches is None:
+        swatches = palette()
     with core.project_write_lock(p):
         state, book, binding, file = _state(p)
         if state['token'] != change.get('token'):
@@ -249,6 +257,8 @@ def edit(pid, change, actor='agent'):
         entry = dict(action=action, actor=actor, at=core.now(), note=note)
         if action in ('paint','reset','restore','apply','carry') and before != current:
             entry['before'] = before
+        if action in ('snapshot', 'propose'):
+            entry['name'] = name
         if action == 'confirm':
             entry['confirmed'] = confirmed
         book['versions'][binding] = dict(revision=state['revision'], parts=parts,

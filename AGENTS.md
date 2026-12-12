@@ -35,6 +35,8 @@ User data and credentials stay local. Review staged changes before committing so
 
 ## Design and printing
 
+During design, read `printlab colors get PROJECT_ID` before proposing materials. Use the [design colors protocol](docs/DESIGN_COLORS.md) and the workspace's `colors_*` MCP tools or CLI to define concept parts, propose inventory-based palettes and reread the user's confirmed design. Preserve named mesh nodes and recheck after geometry changes. A color confirmation does not authorize printing.
+
 Choose the workflow track in `Context/workflow.md` and `Skills/printlab-workflow/SKILL.md`: A for dimension-driven functional CAD, B for appearance-led design/remix, or C for an existing model. A and unchanged C do not require AI concepts. B follows the two image selections in `Context/image-to-print.md`, or the explicitly recorded function-first alternative. Continue completed choices; do not restart selection after a handoff. Compare real model geometry with the chosen target. Check interfaces, tolerances, insertion paths, wall thickness and loads independently. Preserve editable sources; test pieces and finished parts share interface parameters, as described in `Context/cad-master-design.md`.
 
 All tracks retain the project ID, immutable revision, source records, real GLB/cover previews and a controlled J-numbered slice. Geometry-only 3MF imports do not preserve an author's editable color, material or slicer configuration. For final manufacture, review quality, reliability, total print time, support-removal access, material changes and post-processing. Record actual slicing comparisons using `Templates/Project/Review/x2d-final-review.md`.
