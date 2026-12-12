@@ -22,7 +22,14 @@ On first launch, open **项目图册** (Projects). The gallery is empty and the 
 
 Give the repository URL and this prompt to Codex or another agent with local terminal and filesystem access.
 
-> Install https://github.com/AFangTeam/PrintLab on this computer. Read README.md, AGENTS.md, and docs/AGENT_START.md. Create a persistent workspace, start the workbench, and run the onboarding verification. Create Sarah, the 3D-printing advisor, and Mike, the workflow designer, as chats sharing this workspace, and record their actual setup status. Create a task-group chat when I choose my first object. Install third-party tools independently from their original projects. Tell me the specific actions needed for device information, login, or system permissions. Report the workspace path, workbench URL, role entry points, verified results, and next steps.
+> Install https://github.com/AFangTeam/PrintLab and set up my workbench and team following the repository’s agent guide.
+
+<details>
+<summary>Agent setup and verification</summary>
+
+Read AGENTS.md and [the agent guide](docs/AGENT_START.md). Use one persistent workspace, start and verify the workbench, and set up Sarah and Mike with shared records. Follow [onboarding](docs/ONBOARDING.md) for host limitations, explicit permissions and real role readback. Report the workspace, URL, roles, checks and remaining steps. Setup never authorizes a print.
+
+</details>
 
 The repository includes a [PrintLab skill](.agents/skills/printlab/SKILL.md) and a [first-run checklist](docs/FIRST_RUN.md). The interaction guide explains what happens in chat, what happens in the web workbench, and how roles exchange project context. The agent guide provides executable setup steps and completion checks. [User interaction guide](docs/GETTING_STARTED.md) · [Agent onboarding guide](docs/AGENT_START.md)
 
@@ -116,6 +123,10 @@ Tests use temporary workspaces and synthetic devices. Read-only integration test
 PrintLab-authored source and documentation use **PolyForm Noncommercial 1.0.0**. Use, modification, and redistribution are permitted for the noncommercial purposes defined by that license. Redistribution must include the license terms and required attribution from `NOTICE.txt`. Commercial use requires separate authorization from AFangTeam.
 
 Original author is **AFangTeam / 阿方 (Eric)**. Independently installed third-party software retains its own license. [License](LICENSE.md) · [Required notices](NOTICE.txt) · [Project](https://github.com/AFangTeam/PrintLab)
+
+## v0.6.1 · Studio window recovery
+
+If Computer Use cannot reach Bambu Studio on macOS, use the [window diagnostic and recovery guide](docs/STUDIO_COMPUTER_USE.md). The helper now reports hidden windows and accessibility errors and waits for the preview to finish loading. Preview access does not extend automatic sending to A1 external spools or unverified Studio versions.
 
 ## Workflow updates in v0.6.0
 

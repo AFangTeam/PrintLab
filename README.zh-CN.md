@@ -22,7 +22,14 @@ PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协�
 
 把仓库链接和下面这段话发给具有本机终端、文件读写能力的 Codex 或其他 Agent。
 
-> 请帮我安装 https://github.com/AFangTeam/PrintLab 。先读 README.md、AGENTS.md 和 docs/AGENT_START.md，在本机建立长期工作空间，启动工作台并运行入门验收。自动建立 Sarah · 3D 打印顾问和 Mike · 工作流设计师两个独立聊天，全部绑定同一工作空间，让它们读取共同资料并分别介绍自己。了解我的打印机、材料与使用习惯，按 docs/ONBOARDING.md 接续配置，记录实际建立状态。第一件作品确定后再建立任务小组。第三方工具从原项目独立安装。需要设备信息、登录或系统权限时告诉我具体操作。最后给我工作空间路径、工作台地址、角色入口、验证结果和下一步。
+> 请安装 https://github.com/AFangTeam/PrintLab 并按仓库的 Agent 指南配置好我的工作台和团队。
+
+<details>
+<summary>给 Agent 的安装与验收说明</summary>
+
+先读 AGENTS.md 和[上手指南](docs/AGENT_START.md)，在同一个长期工作空间启动并验证工作台，建立共享资料的 Sarah 和 Mike。按[入门协议](docs/ONBOARDING.md)处理宿主限制、用户授权和角色读回，交代工作空间、工作台地址、角色入口、验证结果与下一步。安装不包含打印授权。
+
+</details>
 
 仓库内提供原创 [PrintLab Skill](.agents/skills/printlab/SKILL.md)。支持仓库 `.agents/skills` 的 Agent 可在此工作空间加载；其他宿主按自身技能安装规则安装该目录，技能仍需指向实际工作台。首次设备信息按 [配置访谈](docs/FIRST_RUN.md) 收集。
 
@@ -116,6 +123,10 @@ PrintLab 原创源码和文档采用 **PolyForm Noncommercial 1.0.0**。允许�
 原作者为 **AFangTeam / 阿方（Eric）**，项目地址为 <https://github.com/AFangTeam/PrintLab>。许可全文见 [LICENSE.md](LICENSE.md)，署名要求见 [NOTICE.txt](NOTICE.txt)。独立安装的第三方软件遵循各自的许可。
 
 当前机型与验证边界见 [支持范围](docs/MACHINE_SUPPORT.md)，发送与接续故障见 [排障指南](docs/TROUBLESHOOTING.md)。
+
+## v0.6.1 · Studio 窗口恢复
+
+如果 macOS 的 Computer Use 找不到 Bambu Studio，请按[窗口诊断与恢复指南](docs/STUDIO_COMPUTER_USE.md)操作。助手能报告隐藏窗口和辅助功能读取错误，并等待预览加载完成。A1 外挂料和未经验证的 Studio 版本仍不支持自动发送。
 
 ## v0.6.0 流程更新
 
