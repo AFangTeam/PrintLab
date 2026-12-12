@@ -12,6 +12,14 @@ from . import bambuddy, core, shop
 def parser():
     p = argparse.ArgumentParser(prog="printlab", description="PrintLab file-based design and approved printing workflow")
     sub = p.add_subparsers(dest="command", required=True)
+    color_parser = sub.add_parser('colors', help='Read or draft project colors without changing inventory or print jobs')
+    color_commands = color_parser.add_subparsers(dest='color_command', required=True)
+    color_commands.add_parser('mcp', help='Serve the design-only MCP tools on stdin/stdout')
+    color_commands.add_parser('projects', help='List project IDs and revisions')
+    color_commands.add_parser('get', help='Get parts, palette, proposals and the current edit token').add_argument('project')
+    color_edit = color_commands.add_parser('edit', help='Define concept parts, paint a draft or propose a scheme')
+    color_edit.add_argument('project')
+    color_edit.add_argument('--json', required=True, help='Change object with action (define, paint or propose) and latest token')
     onboarding_parser = sub.add_parser('onboarding', help='Resume first-run setup and host-managed role creation')
     onboarding_commands = onboarding_parser.add_subparsers(dest='onboarding_command', required=True)
     onboarding_status = onboarding_commands.add_parser('status')
@@ -275,7 +283,17 @@ def parser():
 def main(argv=None):
     a = parser().parse_args(argv)
     try:
-        if a.command == 'workspace':
+        if a.command == 'colors':
+            from . import color_mcp
+            if a.color_command == 'mcp':
+                return color_mcp.serve()
+            if a.color_command == 'projects':
+                result = color_mcp.call('colors_projects', {})
+            elif a.color_command == 'get':
+                result = color_mcp.call('colors_get', {'project_id': a.project})
+            else:
+                result = color_mcp.edit(a.project, json.loads(a.json))
+        elif a.command == 'workspace':
             from . import workspace
             expected = None if getattr(a, 'expect_sha', None) == 'missing' else getattr(a, 'expect_sha', None)
             if a.workspace_command == 'show':

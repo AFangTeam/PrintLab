@@ -333,6 +333,10 @@ def context(pid=None):
     result['onboarding'] = onboarding.view(inventory=result['materials'])
     from . import taste
     result["taste"] = taste.summary(pid)
+    if pid and safe_path(p, 'Review/colors.json', require_file=False).is_file():
+        from . import colors
+        design_colors = colors.get(pid, with_palette=False)
+        result['colors'] = {k:v for k,v in design_colors.items() if k != 'history'}
     for p in paths:
         rel = p.relative_to(ROOT).as_posix()
         if p.is_file():

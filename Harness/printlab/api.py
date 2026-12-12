@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, bambuddy, core, shop, history
 from .prepared_api import router as prepared_router, _session
-from . import project_delete
+from . import project_delete, color_api
 
 @asynccontextmanager
 async def lifespan(app):
@@ -68,7 +68,7 @@ async def security_headers(request, call_next):
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__, "read_only": False,
-            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1"]}
+            "features": ["native-observation-v2", "material-slots-v2", "confirmation-card", "traceable-retry", "print-history-v1", "prepared-print-v1", "project-delete-v1", "color-design-v1"]}
 
 
 @app.get('/api/history')
@@ -178,6 +178,7 @@ def document(relative: str):
 
 
 app.include_router(prepared_router)
+app.include_router(color_api.router)
 
 # Mount last so a SPA route cannot shadow an API endpoint.
 dist = core.ROOT / "Harness/studio/dist"
