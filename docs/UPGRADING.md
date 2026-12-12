@@ -22,6 +22,12 @@ On Mac, run `bash scripts/setup.sh`. On Windows, run `powershell -NoProfile -Exe
 
 Recheck the files and device for tasks approved before upgrading. If the file or material mapping changed, obtain confirmation for the current task.
 
+## Design colors in v0.7.0
+
+After rebuilding the workbench and restarting the server, open an existing project and choose **设计配色**. No bulk conversion is needed. The first edit creates `Review/colors.json` inside that project. Keep this file when moving a project or rolling back. The original models and slices remain unchanged.
+
+Run `./Harness/bin/printlab colors projects` and compare the project IDs with the gallery. For [MCP](DESIGN_COLORS.md), point the client to the same workspace and restart its connection. A fresh installation can try reference swatches with no printer configured. Check a new revision before carrying a design forward.
+
 ## Roll back
 
 Stop the new workbench and preserve project/task records created after the upgrade. Extract the old source into a separate directory and rebuild dependencies using that version's setup script. Restore into the backup-verification directory first and check SHA-256 before migrating the appropriate data. Check projects and device connections; retain the newer directory to recover recent records.

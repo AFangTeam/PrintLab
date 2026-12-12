@@ -106,6 +106,26 @@ def verify_project_creation(page, base, workspace, output):
     assert json.loads((second / 'project.json').read_text(encoding='utf-8'))['kind'] == 'functional'
     assert not list((second / 'Print').iterdir())
 
+    # Try design colors before connecting a printer.
+    page.get_by_role('link', name='设计配色').click()
+    swatches = page.locator('.cs-swatch')
+    expect(swatches).to_have_count(12)
+    swatches.first.click()
+    page.get_by_role('button', name='确认配色', exact=True).click()
+    expect(page.get_by_role('button', name='已确认', exact=True)).to_be_disabled()
+    swatches.nth(1).click()
+    restore = page.get_by_role('button', name='还原已确认配色')
+    expect(restore).to_be_visible()
+    page.reload()
+    restore.click()
+    expect(swatches.first).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_role('button', name='已确认', exact=True)).to_be_disabled()
+    book = json.loads((second / 'Review/colors.json').read_text(encoding='utf-8'))
+    design = book['versions'][book['last']]
+    assert design['assignments'] == design['confirmed']['assignments']
+    assert not list((second / 'Print').iterdir())
+    page.screenshot(path=str(output / 'design-colors.png'), animations='disabled')
+
 
 def verify_project_deletion(page, base, workspace, project, sibling, output):
     def directory(item):
@@ -275,6 +295,7 @@ def main():
             result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
                       'pages': checked, 'unicode_project': True, 'recovered_preview_images': 3, 'browser_errors': failures,
                       'project_create': 'copied both kinds, replayed lost response across reload, checked disk',
+                      'design_colors': 'offline swatches, confirm, change, reload, restore, checked disk',
                       'project_delete': 'cancelled, blocked while busy, confirmed, verified on disk and after reload',
                       'printing': 'synthetic data only'}
             (output / 'browser.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')

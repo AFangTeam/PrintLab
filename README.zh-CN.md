@@ -67,6 +67,12 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 
 工作台界面目前为中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
 
+## v0.7.0 设计配色
+
+打开已有项目，或点「新想法 → 创建项目」。进入「设计配色」，在 3D 模型上点部件，再点色块。可以比较几套方案、保存和确认配色。还没连接库存也能用 12 个参考色试搭。
+
+建模前，Agent 就能通过 [MCP 或命令行](docs/DESIGN_COLORS.md)规划分件、提出配色。后续修改会保留已确认的方案。单个网格只支持整体换色。确认配色只保存设计，不会改写已有 3MF 或启动打印。[升级已有工作台](docs/UPGRADING.md#design-colors-in-v070)
+
 ## 这支队伍怎样配合
 
 - **Sarah · 3D 打印顾问** 了解你的设备、材料和常见故障，帮助核对配件与耗材。购物清单可以跨项目汇总。实际加购物车由你授权后，交给具备浏览器操作能力的 Codex 完成。
@@ -123,10 +129,6 @@ PrintLab 原创源码和文档采用 **PolyForm Noncommercial 1.0.0**。允许�
 原作者为 **AFangTeam / 阿方（Eric）**，项目地址为 <https://github.com/AFangTeam/PrintLab>。许可全文见 [LICENSE.md](LICENSE.md)，署名要求见 [NOTICE.txt](NOTICE.txt)。独立安装的第三方软件遵循各自的许可。
 
 当前机型与验证边界见 [支持范围](docs/MACHINE_SUPPORT.md)，发送与接续故障见 [排障指南](docs/TROUBLESHOOTING.md)。
-
-## 设计配色 · 本地预览
-
-在工作台新建或打开项目，进入「设计配色」。点部件，再点色块，直接在模型上比较几套方案。建模前也能通过 [MCP 或命令行](docs/DESIGN_COLORS.md)让 Agent 先规划分件和颜色。确认的方案会单独保留。确认配色只保存设计，不改切片、不启动打印。
 
 ## v0.6.1 · Studio 窗口恢复
 

@@ -67,6 +67,12 @@ The Windows guide covers tool paths, verification, and official Studio handoff. 
 
 **Language coverage:** The workbench UI is currently in Chinese. The default README, installation and core agent collaboration guides are in English; some detailed references and project templates remain in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
 
+## Design colors in v0.7.0
+
+Choose **新想法 → 创建项目** to create a project in the workbench, or open an existing project. In **设计配色**, select a part on the 3D model and pick a swatch. Compare proposals, save a favorite and confirm your choice. Try the twelve reference colors if you haven't connected an inventory yet.
+
+Your agent can [plan parts and suggest colors over MCP or the CLI](docs/DESIGN_COLORS.md) even before CAD. Later edits leave the confirmed design available. A single mesh can be recolored as a whole. Color decisions do not edit existing 3MF files or authorize printing. [Upgrade an existing workspace](docs/UPGRADING.md#design-colors-in-v070)
+
 ## Three collaboration roles
 
 - **Sarah, 3D-printing advisor** helps track equipment, filament, common problems, and parts. Shopping lists span projects. Adding products to a shopping cart uses Codex browser capabilities after the user authorizes it.
@@ -123,10 +129,6 @@ Tests use temporary workspaces and synthetic devices. Read-only integration test
 PrintLab-authored source and documentation use **PolyForm Noncommercial 1.0.0**. Use, modification, and redistribution are permitted for the noncommercial purposes defined by that license. Redistribution must include the license terms and required attribution from `NOTICE.txt`. Commercial use requires separate authorization from AFangTeam.
 
 Original author is **AFangTeam / 阿方 (Eric)**. Independently installed third-party software retains its own license. [License](LICENSE.md) · [Required notices](NOTICE.txt) · [Project](https://github.com/AFangTeam/PrintLab)
-
-## Design colors · local preview
-
-Create a project from the workbench or open an existing one. In **设计配色**, click a part, pick a filament color and compare proposals on the model. Your agent can propose palettes before CAD through [MCP or the CLI](docs/DESIGN_COLORS.md). The browser keeps your confirmed choice separate from later drafts. Color decisions do not edit slices or authorize printing.
 
 ## v0.6.1 · Studio window recovery
 
