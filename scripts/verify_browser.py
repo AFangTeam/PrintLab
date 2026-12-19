@@ -290,6 +290,22 @@ def main():
                 page.goto(base + '/#/projects')
                 page.get_by_role('heading', name='项目图册', exact=True).wait_for()
                 page.screenshot(path=str(output / 'projects-mobile.png'), full_page=True, animations='disabled')
+                page.get_by_role('combobox', name='语言').select_option('en-GB')
+                expect(page.locator('html')).to_have_attribute('lang', 'en-GB')
+                expect(page.get_by_role('heading', name='Projects', exact=True)).to_be_visible()
+                page.goto(base + '/#/device')
+                page.reload()
+                expect(page.get_by_role('combobox', name='Language')).to_have_value('en-GB')
+                expect(page.get_by_role('heading', name='Devices & Materials', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='Loaded filament', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='Filament inventory', exact=True)).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                page.goto(base + '/#/history')
+                expect(page.get_by_role('heading', name='Print history', exact=True)).to_be_visible()
+                page.goto(base + '/#/projects/' + project['id'])
+                expect(page.get_by_role('heading', name=project['name'], exact=True)).to_be_visible()
+                page.get_by_role('combobox', name='Language').select_option('zh-CN')
+                expect(page.locator('html')).to_have_attribute('lang', 'zh-CN')
                 assert failures == [], failures
                 browser.close()
             result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
@@ -297,6 +313,7 @@ def main():
                       'project_create': 'copied both kinds, replayed lost response across reload, checked disk',
                       'design_colors': 'offline swatches, confirm, change, reload, restore, checked disk',
                       'project_delete': 'cancelled, blocked while busy, confirmed, verified on disk and after reload',
+                      'language': 'switches between Simplified Chinese and English, persists across reload, preserves project name',
                       'printing': 'synthetic data only'}
             (output / 'browser.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
             print(json.dumps(result, ensure_ascii=False))

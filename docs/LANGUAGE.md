@@ -10,7 +10,7 @@ There is no project-specific comparison showing that translating instructions al
 
 ## What remains in Chinese
 
-The workbench UI, some generated messages and role prompts, detailed device/integration guides, historical verification records and project templates are not fully translated. Agents can read these references and explain them in the user's language. This release does not claim a fully English or localized application.
+Use the language menu in the workbench toolbar to switch between Simplified Chinese and English. The browser remembers the selection. English covers the navigation, overview, setup, device and filament views, and print history. Some project tools, generated diagnostics, role prompts, device guides and project templates still use Chinese. Agents can read these references and explain them in the user's language.
 
 Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures represent the actual supported Chinese UI. Translating those literals would change device-control behavior. User projects, preferences, quotations, filenames and historical records also retain their original language. Unicode test cases continue to test non-English text and paths.
 

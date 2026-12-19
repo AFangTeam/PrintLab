@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 The Windows guide covers tool paths, verification, and official Studio handoff. [Windows guide](docs/WINDOWS.md)
 
-**Language coverage:** The workbench UI is currently in Chinese. The default README, installation and core agent collaboration guides are in English; some detailed references and project templates remain in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
+**Language coverage.** Use the workbench toolbar to switch between Simplified Chinese and English. English covers navigation, setup, devices, filament and print history. Some project tools, detailed references and templates still use Chinese. [Language policy](docs/LANGUAGE.md)
 
 ## Design colors in v0.7.0
 

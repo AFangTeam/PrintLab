@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南](docs/WINDOWS.md)。
 
-工作台界面目前为中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
+工作台工具栏可切换简体中文和英文。英文覆盖导航、配置、设备、耗材和打印历史。部分项目工具、深入指南和项目模板仍为中文。详见 [语言范围](docs/LANGUAGE.md)。
 
 ## v0.7.0 设计配色
 

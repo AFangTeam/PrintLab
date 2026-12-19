@@ -1,3 +1,4 @@
+import {t} from './i18n.js';
 export function trustedBambuddyOrigin(referrer, currentOrigin) {
   try {
     const parent = new URL(referrer), current = new URL(currentOrigin);
@@ -9,7 +10,7 @@ export function trustedBambuddyOrigin(referrer, currentOrigin) {
 export function estimateDuration(seconds) {
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return null;
   const minutes = Math.ceil(seconds / 60), hours = Math.floor(minutes / 60);
-  return hours ? `${hours} 小时${minutes % 60 ? ` ${minutes % 60} 分钟` : ''}` : `${minutes} 分钟`;
+  return hours ? t("{0} 小时{1}", hours, minutes % 60 ? t(' {0} 分钟', minutes % 60) : '') : t("{0} 分钟", minutes);
 }
 export function estimateWeight(grams) {
   return typeof grams === 'number' && Number.isFinite(grams) && grams >= 0 ? `${Number(grams.toFixed(2))} g` : null;
@@ -30,7 +31,7 @@ const petgDisplayColors = {
 export function materialDisplayColor(material) {
   const fallback = material.brand === 'Bambu Lab' && material.material === 'PETG'
     ? petgDisplayColors[`${material.subtype}|${material.color_name}`] : null;
-  const name = fallback?.[1] || material.color_name || '颜色待记录';
+  const name = fallback ? t(fallback[1]) : material.color_name || t('颜色待记录');
   const stored = [material.rgba, material.color_hex, material.color]
     .find(value => typeof value === 'string' && /^#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(value));
   if (stored) return {hex: '#' + stored.replace('#', '').slice(0, 6), name, approximate: false};
@@ -48,13 +49,13 @@ export function materialEnglishLabel(material) {
 }
 export function deviceRemainingLabel(slot) {
   const value = slot.reported_remaining_percent;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return '设备余量未知';
-  return `${slot.fresh ? '设备报告' : '上次设备报告'} ${value}% · 可能滞后`;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100) return t("设备余量未知");
+  return t("{0} {1}% · 可能滞后", t(slot.fresh ? '设备报告' : '上次设备报告'), value);
 }
 export function inventoryRemainingLabel(material) {
   const grams = material.estimated_remaining_weight ?? material.remaining_weight;
   const percent = material.estimated_remaining_percent ?? material.remaining_percent;
-  if (typeof grams !== 'number' || !Number.isFinite(grams) || grams < 0) return '账面估算不可用';
+  if (typeof grams !== 'number' || !Number.isFinite(grams) || grams < 0) return t("账面估算不可用");
   const pct = typeof percent === 'number' && Number.isFinite(percent) ? ` / ${Number(percent.toFixed(1))}%` : '';
-  return `台账估算 ${Number(grams.toFixed(1))} g${pct}`;
+  return t("台账估算 {0} g{1}", Number(grams.toFixed(1)), pct);
 }
