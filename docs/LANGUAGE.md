@@ -10,7 +10,15 @@ There is no project-specific comparison showing that translating instructions al
 
 ## What remains in Chinese
 
-Use the language menu in the workbench toolbar to switch between Simplified Chinese and English. The browser remembers the selection. English covers the navigation, overview, setup, device and filament views, and print history. Some project tools, generated diagnostics, role prompts, device guides and project templates still use Chinese. Agents can read these references and explain them in the user's language.
+Use the language menu in the workbench toolbar to switch between Simplified Chinese and English. The browser remembers the selection. English covers built-in controls and labels across the workbench, including project creation, design colours, prepared prints, device and filament views, history, saved references and shopping. Some backend diagnostics, detailed device guides, generated records and project templates still use Chinese. Agents can read these references and explain them in the user's language.
+
+## Adding or updating workbench translations
+
+Add interface copy through `t(source, ...values)` and put the corresponding English entry in `Harness/studio/src/ui.en-GB.json`. Use `{0}`, `{1}` and subsequent numbered placeholders for values that belong inside a sentence. Keep the same placeholders in both languages so each translation can place values naturally.
+
+Translate display labels at render time. Keep internal enum values, filter keys, commands, paths and form payloads consistent across languages. Preserve user-supplied names, notes and other workspace content. For backend messages that need translation, prefer stable message codes and separate arguments over matching arbitrary server output. Keep printer and Bambu Studio UI strings used for automation in their original language.
+
+Run the studio build, `node --test Harness/tests/workbench-language.test.mjs` and `scripts/verify_browser.py` with the workbench's Python environment and Playwright Chromium installed. Verify both languages and selection persistence with a fresh workspace.
 
 Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures represent the actual supported Chinese UI. Translating those literals would change device-control behavior. User projects, preferences, quotations, filenames and historical records also retain their original language. Unicode test cases continue to test non-English text and paths.
 

@@ -1,3 +1,4 @@
+import {t} from './i18n.js';
 import React, {useEffect, useRef, useState} from 'react';
 import {ArrowRight, Check, Copy, X} from 'lucide-react';
 import {requestJson} from './request-json';
@@ -32,7 +33,7 @@ function remember(record) {
 
 function requestId() {
   if (globalThis.crypto?.randomUUID) return crypto.randomUUID();
-  if (!globalThis.crypto?.getRandomValues) throw Error('当前浏览器无法生成请求编号，请换用其他浏览器。');
+  if (!globalThis.crypto?.getRandomValues) throw Error(t("当前浏览器无法生成请求编号，请换用其他浏览器。"));
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
   bytes[8] = (bytes[8] & 63) | 128;
@@ -53,11 +54,13 @@ export default function IdeaModal({onClose, onCreated}) {
   const pending = !!draft.request_id;
   const locked = saving || pending;
   const {name, kind, purpose, note} = draft;
-  const prompt = `在 PrintLab 新建一个项目：${name.trim()}。
-类型：${kind === 'sculpture' ? '造型' : '实用品'}。
-用途：${purpose.trim() || '请和我一起明确'}
-尺寸、材料或参考：${note.trim() || '待讨论'}
-请先加载当前 PrintLab 工作空间的 AGENTS.md 和已有项目，核对是否已有对应作品。新作品使用 printlab new "<项目名>" --kind ${kind} 创建，记录项目 ID、需求和 Review/team.md 分工，再按已确认阶段推进外形、建模与预览。收尾用 printlab handoff 保存交接。打印按具体任务确认。`;
+  const prompt = t(`在 PrintLab 新建一个项目：{0}。
+类型：{1}。
+用途：{2}
+尺寸、材料或参考：{3}
+请先加载当前 PrintLab 工作空间的 AGENTS.md 和已有项目，核对是否已有对应作品。新作品使用 printlab new "<项目名>" --kind {4} 创建，记录项目 ID、需求和 Review/team.md 分工，再按已确认阶段推进外形、建模与预览。收尾用 printlab handoff 保存交接。打印按具体任务确认。`,
+  name.trim(), t(kind === 'sculpture' ? '造型' : '实用品'), purpose.trim() || t('请和我一起明确'),
+  note.trim() || t('待讨论'), kind);
 
   useEffect(() => {
     const element = dialog.current;
@@ -85,7 +88,7 @@ export default function IdeaModal({onClose, onCreated}) {
     event.preventDefault();
     if (!topLevel || submitting.current || !name.trim()) return;
     if (!/[\p{L}\p{N}]/u.test(name)) {
-      setError('请在项目名称中填写文字或数字。');
+      setError(t("请在项目名称中填写文字或数字。"));
       return;
     }
     submitting.current = true;
@@ -112,7 +115,7 @@ export default function IdeaModal({onClose, onCreated}) {
       onCreated(project.id);
     } catch (cause) {
       const interrupted = cause instanceof TypeError || cause.name === 'AbortError';
-      setError(interrupted ? '连接中断，未收到保存结果。' : cause.message);
+      setError(interrupted ? t("连接中断，未收到保存结果。") : cause.message);
     } finally {
       clearTimeout(timeout);
       submitting.current = false;
@@ -135,51 +138,47 @@ export default function IdeaModal({onClose, onCreated}) {
           event.clientY < rect.top || event.clientY > rect.bottom) onClose();
     }}>
     <div className="modal-heading">
-      <h2 id="idea-title">让一个想法开始</h2>
-      <button className="icon-button" aria-label="关闭" disabled={saving} onClick={onClose}><X size={20}/></button>
+      <h2 id="idea-title">{t("让一个想法开始")}</h2>
+      <button className="icon-button" aria-label={t("关闭")} disabled={saving} onClick={onClose}><X size={20}/></button>
     </div>
     <form onSubmit={create}>
       <p className="modal-intro">{topLevel
-        ? '保存到本机项目图册，或复制需求到对话。尺寸和参考图可以稍后补充。'
-        : '可复制需求到对话。要直接创建项目，请独立打开工作台。'}</p>
-      <label className="field">想做什么
-        <input data-first={!pending || undefined} value={name} required maxLength={120} readOnly={locked}
-          onChange={event => edit({name: event.target.value})} placeholder="例如：桌边耳机挂钩"/>
+        ? t("保存到本机项目图册，或复制需求到对话。尺寸和参考图可以稍后补充。")
+        : t("可复制需求到对话。要直接创建项目，请独立打开工作台。")}</p>
+      <label className="field">{t("想做什么")}<input data-first={!pending || undefined} value={name} required maxLength={120} readOnly={locked}
+          onChange={event => edit({name: event.target.value})} placeholder={t("例如：桌边耳机挂钩")}/>
       </label>
       <fieldset className="idea-kind" disabled={locked}>
-        <legend>项目类型</legend>
-        {[['functional', '实用品'], ['sculpture', '造型']].map(([id, label]) =>
+        <legend>{t("项目类型")}</legend>
+        {[['functional', t("实用品")], ['sculpture', t("造型")]].map(([id, label]) =>
           <label key={id}><input type="radio" name="kind" value={id} checked={kind === id}
             onChange={() => edit({kind: id})}/>{label}</label>)}
       </fieldset>
-      <label className="field">它要解决什么问题
-        <textarea value={purpose} readOnly={locked} maxLength={2000} rows={2} onChange={event => edit({purpose: event.target.value})}
-          placeholder="怎么使用，放在哪里，需要承受什么……"/>
+      <label className="field">{t("它要解决什么问题")}<textarea value={purpose} readOnly={locked} maxLength={2000} rows={2} onChange={event => edit({purpose: event.target.value})}
+          placeholder={t("怎么使用，放在哪里，需要承受什么……")}/>
       </label>
-      <label className="field">已知尺寸或参考
-        <textarea value={note} readOnly={locked} maxLength={4000} rows={2} onChange={event => edit({note: event.target.value})}
-          placeholder="可以稍后在对话中补照片和尺寸"/>
+      <label className="field">{t("已知尺寸或参考")}<textarea value={note} readOnly={locked} maxLength={4000} rows={2} onChange={event => edit({note: event.target.value})}
+          placeholder={t("可以稍后在对话中补照片和尺寸")}/>
       </label>
-      {fallback && <label className="field">复制下面的内容到对话
-        <textarea readOnly value={prompt} rows={5} onFocus={event => event.target.select()}/>
+      {fallback && <label className="field">{t("复制下面的内容到对话")}<textarea readOnly value={prompt} rows={5} onFocus={event => event.target.select()}/>
       </label>}
       {!saving && (error || pending) && <div className="idea-feedback" role="alert">
         {error && <p>{error}</p>}
         {pending && <>
-          <p>重试会沿用原请求。若项目已保存，会直接打开它。</p>
-          {volatile && <p>浏览器未允许暂存。请在刷新前重试。</p>}
-          <button type="button" className="text-link" onClick={discardRetry}>放弃本次重试，返回编辑</button>
+          <p>{t("重试会沿用原请求。若项目已保存，会直接打开它。")}</p>
+          {volatile && <p>{t("浏览器未允许暂存。请在刷新前重试。")}</p>}
+          <button type="button" className="text-link" onClick={discardRetry}>{t("放弃本次重试，返回编辑")}</button>
         </>}
       </div>}
       <div className="idea-actions">
         <button type="button" className="button secondary" disabled={!name.trim() || saving} onClick={copy}>
-          {copied ? <Check size={16}/> : <Copy size={16}/>}{copied ? '已复制，回到对话粘贴' : '复制需求到对话'}
+          {copied ? <Check size={16}/> : <Copy size={16}/>}{copied ? t("已复制，回到对话粘贴") : t("复制需求到对话")}
         </button>
         {topLevel && <button type="submit" data-first={pending || undefined} className="button primary" disabled={!name.trim() || saving}>
-          {saving ? '正在保存…' : pending ? '重新连接并重试' : '创建项目'}<ArrowRight size={16}/>
+          {saving ? t("正在保存…") : pending ? t("重新连接并重试") : t("创建项目")}<ArrowRight size={16}/>
         </button>}
       </div>
-      <p className="fine-print">创建项目只保存需求，不会启动打印。</p>
+      <p className="fine-print">{t("创建项目只保存需求，不会启动打印。")}</p>
     </form>
   </dialog>;
 }

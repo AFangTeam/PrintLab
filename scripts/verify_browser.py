@@ -302,10 +302,36 @@ def main():
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 page.goto(base + '/#/history')
                 expect(page.get_by_role('heading', name='Print history', exact=True)).to_be_visible()
+                page.goto(base + '/#/prepared')
+                expect(page.get_by_role('heading', name='Prepared', exact=True)).to_be_visible()
+                page.goto(base + '/#/shop')
+                expect(page.get_by_role('heading', name='Shopping List', exact=True)).to_be_visible()
+                favorite_path = '**/api/documents/Library/References/favorites.json'
+                page.route(favorite_path, lambda route: route.fulfill(json={'items': [
+                    {'id': 'functional', 'title': '工具掛鈎', 'category': '实用品'},
+                    {'id': 'decorative', 'title': '陶瓷擺件', 'category': '造型与摆件'},
+                ]}))
+                page.goto(base + '/#/favorites')
+                expect(page.get_by_role('heading', name='工具掛鈎', exact=True)).to_be_visible()
+                expect(page.get_by_role('heading', name='陶瓷擺件', exact=True)).to_be_visible()
+                page.get_by_role('button', name='Decorative designs', exact=True).click()
+                expect(page.get_by_role('heading', name='工具掛鈎', exact=True)).to_have_count(0)
+                expect(page.get_by_role('heading', name='陶瓷擺件', exact=True)).to_be_visible()
+                page.unroute(favorite_path)
+                page.set_viewport_size({'width': 1440, 'height': 1000})
+                page.goto(base + '/#/projects')
+                page.get_by_role('button', name='New Idea', exact=True).click()
+                english_idea = page.get_by_role('dialog', name='Start a new idea')
+                expect(english_idea.get_by_role('button', name='Create project', exact=True)).to_be_visible()
+                english_idea.get_by_role('button', name='Close', exact=True).click()
                 page.goto(base + '/#/projects/' + project['id'])
                 expect(page.get_by_role('heading', name=project['name'], exact=True)).to_be_visible()
+                page.get_by_role('link', name='Design colours', exact=True).click()
+                expect(page.get_by_role('heading', name='Choose a colour', exact=True)).to_be_visible()
+                expect(page.get_by_role('button', name='Confirm colours', exact=True)).to_be_visible()
                 page.get_by_role('combobox', name='Language').select_option('zh-CN')
                 expect(page.locator('html')).to_have_attribute('lang', 'zh-CN')
+                expect(page.get_by_role('heading', name='选择颜色', exact=True)).to_be_visible()
                 assert failures == [], failures
                 browser.close()
             result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
@@ -313,7 +339,7 @@ def main():
                       'project_create': 'copied both kinds, replayed lost response across reload, checked disk',
                       'design_colors': 'offline swatches, confirm, change, reload, restore, checked disk',
                       'project_delete': 'cancelled, blocked while busy, confirmed, verified on disk and after reload',
-                      'language': 'switches between Simplified Chinese and English, persists across reload, preserves project name',
+                      'language': 'switches and persists across workbench screens, preserves Unicode project and reference names',
                       'printing': 'synthetic data only'}
             (output / 'browser.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
             print(json.dumps(result, ensure_ascii=False))

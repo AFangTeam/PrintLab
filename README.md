@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 The Windows guide covers tool paths, verification, and official Studio handoff. [Windows guide](docs/WINDOWS.md)
 
-**Language coverage.** Use the workbench toolbar to switch between Simplified Chinese and English. English covers navigation, setup, devices, filament and print history. Some project tools, detailed references and templates still use Chinese. [Language policy](docs/LANGUAGE.md)
+**Language coverage.** Use the workbench toolbar to switch between Simplified Chinese and English. English covers the built-in workbench controls, including projects, design colours, prepared prints, devices, filament and print history. Some generated diagnostics, detailed references and templates still use Chinese. [Language policy](docs/LANGUAGE.md)
 
 ## Design colors in v0.7.0
 
