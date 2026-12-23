@@ -147,6 +147,64 @@ def test_live_status_requires_matching_archive_and_fresh_telemetry(tmp_path, mon
     assert row['status'] == 'paused' and row['progress'] == 86
 
 
+def test_archive_thumbnail_is_verified_cached_and_requires_source_metadata(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    image = io.BytesIO()
+    Image.new('RGB', (4, 4), 'red').save(image, format='PNG')
+    data = image.getvalue()
+    class Http:
+        def get(self, path):
+            assert path == 'archives/7/thumbnail'
+            return httpx.Response(200, content=data, request=httpx.Request('GET', 'http://localhost/'))
+    class Client:
+        http = Http()
+    source = {'id': 7, 'thumbnail_path': 'archive/7/private-name/thumbnail.png'}
+    preview = history.archive_thumbnail(Client(), source)
+    assert preview['kind'] == 'archive_thumbnail'
+    assert preview['url'].startswith('/api/documents/Library/References/PrintHistory/ArchiveThumbnails/')
+    assert (tmp_path / preview['url'].removeprefix('/api/documents/')).read_bytes() == data
+    assert 'private-name' not in json.dumps(preview)
+    class Offline:
+        def get(self, path): raise AssertionError('cached thumbnail should not be fetched')
+    Client.http = Offline()
+    assert history.archive_thumbnail(Client(), source) == preview
+    assert history.archive_thumbnail(Client(), {'id': 7}) is None
+    class Invalid:
+        def get(self, path):
+            return httpx.Response(200, content=b'not png', request=httpx.Request('GET', 'http://localhost/'))
+    Client.http = Invalid()
+    assert history.archive_thumbnail(Client(), {'id': 8, 'thumbnail_path': 'archive/8/x/thumbnail.png'}) is None
+
+
+def test_history_view_uses_archive_thumbnail_when_no_project_preview(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    image = io.BytesIO()
+    Image.new('RGB', (4, 4), 'blue').save(image, format='PNG')
+    data = image.getvalue()
+    class Http:
+        def get(self, path):
+            assert path == 'archives/5/thumbnail'
+            return httpx.Response(200, content=data, request=httpx.Request('GET', 'http://localhost/'))
+    class Client:
+        http = Http()
+        def get(self, path):
+            if path.startswith('archives'):
+                return [archive(5, thumbnail_path='archive/5/example/thumbnail.png')]
+            if path.startswith('print-log'):
+                return {'items': []}
+            return {'connected': False, 'state': 'FINISH'}
+        def close(self): pass
+    result = history.view(force=True, client_factory=Client)
+    assert result['items'][0]['model_preview']['kind'] == 'archive_thumbnail'
+    assert result['recovery']['preview_available'] == 1
+    assert result['recovery']['missing_preview'] == 0
+
+
 def test_history_api_has_no_write_route(monkeypatch):
     from fastapi.testclient import TestClient
     from printlab.api import app

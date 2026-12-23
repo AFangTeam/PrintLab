@@ -83,6 +83,38 @@ def archive_photo(client, archive):
         return None
 
 
+def archive_thumbnail(client, archive):
+    """Copy Bambuddy's generated archive thumbnail when the archive declares one."""
+    from PIL import Image, UnidentifiedImageError
+    aid, source = archive.get('id'), archive.get('thumbnail_path')
+    if type(aid) is not int or aid <= 0 or not isinstance(source, str) or not source:
+        return None
+    tag = hashlib.sha256(source.encode()).hexdigest()[:12]
+    rel = f'Library/References/PrintHistory/ArchiveThumbnails/{aid}-{tag}.png'
+    try:
+        path = core.safe_path(core.ROOT, rel, require_file=False)
+        if not path.is_file():
+            response = client.http.get(f'archives/{aid}/thumbnail')
+            response.raise_for_status()
+            data = response.content
+            if len(data) > 8 * 1024 * 1024:
+                return None
+            with Image.open(io.BytesIO(data)) as im:
+                if im.format != 'PNG':
+                    return None
+                im.verify()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+                temp = tmp.name
+                tmp.write(data)
+            try: os.replace(temp, path)
+            finally:
+                if os.path.exists(temp): os.unlink(temp)
+        return {'url': '/api/documents/' + rel, 'kind': 'archive_thumbnail'}
+    except (httpx.HTTPError, OSError, ValueError, AttributeError, UnidentifiedImageError, core.WorkflowError):
+        return None
+
+
 def local_jobs():
     rows = []
     for path in sorted((core.ROOT / 'Project').glob('*/Print/*/job.json')):
@@ -257,6 +289,8 @@ def view(force=False, client_factory=None):
                 if not archive['_printlab_model_preview']:
                     from .preview_recovery import saved_preview
                     archive['_printlab_model_preview'] = saved_preview(recovered, archive)
+                if not archive['_printlab_model_preview']:
+                    archive['_printlab_model_preview'] = archive_thumbnail(client, archive)
             items = combine(archives, runs, jobs)
             # A stale unfinished archive must not look like a live running print.
             active = [r for r in items if r['status'] in {'printing', 'running', 'paused'}]
