@@ -116,6 +116,8 @@ PrintLab provides context through files and commands. Available models and tools
 - Shared parts lists, stock, and purchasing records.
 - Prepared print packages, material mappings, estimates, task-specific confirmations, and execution receipts.
 
+On macOS with Xcode command-line tools, `export-ar` writes an iPhone AR Quick Look USDZ to `Preview/vNNN/model.usdz`. [AR export](docs/AR_EXPORT.md)
+
 ## History and collection coverage
 
 PrintLab shows print history already captured by Bambuddy and locally maintained inspiration collections. Importing older Bambu Cloud history and MakerWorld account collections is outside the current scope. Preserve existing Handy and cloud needs when choosing a connection mode. Missing archive thumbnails can be recovered from Mac Studio caches or explicitly linked local PNG/3MF files using `history-recover`. [Sync limits](docs/SYNC_TROUBLESHOOTING.md) · [Preview recovery](docs/PREVIEW_RECOVERY.md)

@@ -116,6 +116,8 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 - 跨项目配件清单、库存与采购记录。
 - 已准备的打印包、材料映射、时间和用量，以及绑定具体任务的确认与回执。
 
+在安装了 Xcode 命令行工具的 macOS 上，`export-ar` 可把已核对版本的模型导出为 iPhone AR 快速查看文件 `Preview/vNNN/model.usdz`。[AR 导出](docs/AR_EXPORT.md)
+
 ## 历史与收藏的同步范围
 
 当前发布版汇总 Bambuddy 已捕获的打印记录，并展示本地维护的灵感收藏。安装前的 Bambu Cloud 历史和 MakerWorld 账号收藏导入已排除在本轮开发范围外。需要保留 Handy、云打印和账号收藏的使用者，应在安装时明确这些需求，按同步排查核对已有功能。
