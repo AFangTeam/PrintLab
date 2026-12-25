@@ -320,6 +320,20 @@ def test_api_selection_is_separate_bound_and_idempotent(project,monkeypatch):
     assert client.post(url,headers=headers,json={**request,'request_id':str(uuid.uuid4())}).status_code==409
 
 
+def test_current_revision_can_be_prepared(project):
+    p = project
+    row = core.detail('P001')['timeline'][-1]
+    assert row['revision'] == 'v002' and row['is_current'] and row['can_prepare']
+    result = prepare(p, 'v002')
+    assert result['revision'] == 'v003' and result['state'] == 'awaiting_slice'
+    assert not result['print_authorized'] and not result['submitted']
+    detail = core.detail('P001')
+    assert detail['current_revision'] == 'v003'
+    new = next(r for r in detail['timeline'] if r['revision'] == 'v003')
+    assert new['source_revision'] == 'v002' and new['is_current'] and new['status'] == 'awaiting_slice'
+    assert {r['revision'] for r in detail['timeline']} == {'v001', 'v002', 'v003'}
+
+
 @pytest.mark.parametrize('state', ['running','paused','dispatching','dispatch_unknown','staged_requires_reconciliation'])
 def test_no_target_change_when_active_or_uncertain(project,state):
     job(project,state=state)

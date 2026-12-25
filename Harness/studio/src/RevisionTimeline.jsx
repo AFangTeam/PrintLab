@@ -122,7 +122,7 @@ export function PrepareRevision({project, row, onPrepared}) {
       setError(e instanceof TypeError?tr("连接中断。可用同一编号重试，也可刷新查看版本记录。"):e.message);
     } finally { sending.current=false; setBusy(false) }
   }
-  if (row.is_current || row.reference_only) return null;
+  if (row.reference_only) return null;
   if (!row.can_prepare) return <p className="revision-help">{tr("本版缺少完整的模型或校验记录，暂不能准备打印。")}</p>;
   if (window.top!==window.self) return <a href={location.href} target="_blank" rel="noopener noreferrer" className="text-link">{tr("独立打开以准备打印")}</a>;
   return <div className="revision-prepare">

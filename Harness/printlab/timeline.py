@@ -210,7 +210,7 @@ def _row(project, data, revision, attempts, *, catalogue=False):
         'job_ids': [job['id'] for job in attempts], 'physical_review': review, 'reviews': reviews,
         'color_name': color.get('name'), 'parts': parts,
         'reference_only': bool(color.get('reference_only')),
-        'can_prepare': bool(not current and verified and model_url and cover_url
+        'can_prepare': bool(verified and model_url and cover_url
                             and data.get('status') != 'archived' and not color.get('reference_only')
                             and hashes.get(cover) and hashes.get(model)
                             and hashes.get(f'Exports/{revision}/model.stl')),

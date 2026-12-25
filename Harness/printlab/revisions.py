@@ -153,7 +153,7 @@ def prepare(pid, revision, *, expected_current, expected_job_id, build_sha256, r
                 if previous != request:
                     raise core.WorkflowError('此请求编号已用于其他版本。')
                 return _result(existing)
-        if metadata.get('current_revision') != expected_current or revision == expected_current:
+        if metadata.get('current_revision') != expected_current:
             raise core.WorkflowError('当前版本已变化，请刷新后重新选择。')
         current = core.current_attempt(project, metadata)
         if (current or {}).get('id') != expected_job_id:
