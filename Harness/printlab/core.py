@@ -566,6 +566,7 @@ def slice_metadata(path, plate=1):
             v = float(value)
             return v if math.isfinite(v) and v >= 0 else None
         return {"curr_bed_type": settings.get("curr_bed_type"),
+                "nozzle_volume_types": settings.get("nozzle_volume_type"),
                 "estimates": {"prediction_seconds": number("prediction"), "weight_grams": number("weight"),
                               "kind": "slicer_estimate", "source": "Metadata/slice_info.config"},
                 "sliced_printer_model": settings.get("printer_model"), "sliced_filament_types": settings.get("filament_type")}
@@ -591,6 +592,9 @@ def print_configuration_issues(job):
         issues.append("未明确确认实际打印板；切片中的板型仅为试算配置")
     elif job.get("curr_bed_type") != job["requested_bed_type"]:
         issues.append("切片板型与明确指定的打印板不一致")
+    requested_nozzle = job.get("requested_nozzle_volume_type")
+    if requested_nozzle and job.get("nozzle_volume_types") != [requested_nozzle]:
+        issues.append("切片喷嘴流量类型与指定配置不一致")
     return issues
 
 
@@ -643,7 +647,7 @@ def checked_profile_sources(profiles):
     return provenance
 
 
-def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapping=None, bed_type=None, input_3mf=None, preserve_layout=False):
+def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapping=None, bed_type=None, input_3mf=None, preserve_layout=False, nozzle_volume_type=None):
     p = project_path(pid)
     revision = revision or read_json(p / "project.json").get("current_revision")
     if not revision:
@@ -695,6 +699,8 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
         if field not in machine_data:
             raise WorkflowError(f"Incomplete machine profile: missing {field}")
     from . import slicer_guard
+    if nozzle_volume_type is not None and nozzle_volume_type not in slicer_guard.NOZZLE_VOLUME_TYPES:
+        raise WorkflowError("Unsupported nozzle volume type")
     startup_issues = slicer_guard.template_issues(machine_data)
     if startup_issues:
         raise WorkflowError('; '.join(startup_issues))
@@ -767,11 +773,15 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             input_hashes['Input/manual-project.3mf'] = digest(derived)
             source = derived
         out = jd / "job.gcode.3mf"
-        command = [slicer, "--load-settings", ";".join(map(str, copied[:2])), "--load-filaments", ";".join(map(str, copied[2:])), "--arrange", "0" if preserve_layout else "1", "--slice", "1", "--export-3mf", str(out), str(source)]
+        command = [slicer, "--load-settings", ";".join(map(str, copied[:2])), "--load-filaments", ";".join(map(str, copied[2:]))]
+        if nozzle_volume_type:
+            command += ["--nozzle-volume-type", nozzle_volume_type]
+        command += ["--arrange", "0" if preserve_layout else "1", "--slice", "1", "--export-3mf", str(out), str(source)]
         job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {x.relative_to(jd).as_posix(): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
         if pending:
             job.update(preparation=pending['preparation'], created_at=pending['created_at'])
         job["requested_bed_type"] = bed_type
+        job["requested_nozzle_volume_type"] = nozzle_volume_type
         job["preserve_layout"] = preserve_layout
         if input_inspection is not None:
             job["input_hashes"] = input_hashes
@@ -857,6 +867,9 @@ def _fingerprint_for_project(p, jd, job, metadata):
         raise WorkflowError("Printer service endpoint changed; approval is stale")
     value = {"source": current_source, "profiles": job["profile_hashes"], "artifact": actual_sha,
              "printer_id": job["printer_id"], "bambuddy_url": job.get("bambuddy_url"), "mapping": job["mapping"], "plate": job["plate"], "revision": job["revision"], "slicer_sha256": job.get("slicer_sha256"), "requested_bed_type": job.get("requested_bed_type"), "curr_bed_type": job.get("curr_bed_type")}
+    for key in ("requested_nozzle_volume_type", "nozzle_volume_types"):
+        if key in job:
+            value[key] = job[key]
     if job.get("input_hashes"):
         value["inputs"] = job["input_hashes"]
         value["slice_input"] = job.get("slice_input")
@@ -974,7 +987,7 @@ def retry_job(pid, jid, note, mapping=None):
                 shutil.copy2(source, copied)
         if digest(target) != old["artifact_sha256"]:
             raise WorkflowError("Sliced bytes changed while copying retry")
-        preserve = {key:old[key] for key in ("project_id", "revision", "plate", "source_hashes", "profile_hashes", "slicer_path", "slicer_sha256", "printer_id", "bambuddy_url", "artifact", "artifact_sha256", "requested_bed_type", "curr_bed_type", "estimates", "sliced_printer_model", "sliced_filament_types", "input_hashes", "slice_input") if key in old}
+        preserve = {key:old[key] for key in ("project_id", "revision", "plate", "source_hashes", "profile_hashes", "slicer_path", "slicer_sha256", "printer_id", "bambuddy_url", "artifact", "artifact_sha256", "requested_bed_type", "curr_bed_type", "requested_nozzle_volume_type", "nozzle_volume_types", "estimates", "sliced_printer_model", "sliced_filament_types", "input_hashes", "slice_input") if key in old}
         job = {**preserve, "id":new_id, "created_at":now(), "updated_at":now(), "mapping":mapping if mapping is not None else old.get("mapping", {}),
                "retry_of":{"job_id":jid,"artifact_sha256":old["artifact_sha256"],"fingerprint":original_fingerprint,"reason":note.strip()},
                "root_attempt_id":old.get("root_attempt_id",jid)}

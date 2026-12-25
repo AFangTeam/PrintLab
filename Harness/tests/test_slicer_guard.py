@@ -87,6 +87,29 @@ def test_bambu_grouped_standard_temperatures_use_one_variant_per_filament(monkey
     assert not slicer_guard.audit(gcode, settings)['ok']
 
 
+def test_bambu_high_flow_uses_high_flow_variant_and_still_rejects_unknown(monkeypatch):
+    templates, settings = synthetic()
+    monkeypatch.setattr(slicer_guard, 'official_templates', lambda: templates)
+    variants = ['Direct Drive Standard', 'Direct Drive High Flow',
+                'Direct Drive E3D High Flow', 'Bowden Standard',
+                'Bowden High Flow', 'Bowden E3D High Flow']
+    settings.update(filament_type=['PETG', 'PETG'],
+                    filament_map=['1', '1'], physical_extruder_map=['0'],
+                    extruder_type=['Direct Drive'],
+                    nozzle_volume_type=['High Flow'],
+                    filament_extruder_variant=variants * 2,
+                    nozzle_temperature_initial_layer=[245, 250, 250, 250, 250, 250] * 2,
+                    nozzle_temperature=[245, 250, 250, 250, 250, 250] * 2)
+    assert slicer_guard.selected_temperature(settings, 'nozzle_temperature', 0, 2) == 250
+    gcode = 'M620 S0A\nT0\nM621 S0A\nM109 S250\n; CHANGE_LAYER\nG1 E1\nM620.17 T0 S250 L1'
+    assert slicer_guard.audit(gcode, settings)['ok']
+    assert not slicer_guard.audit(gcode.replace('S250', 'S245', 1), settings)['ok']
+    assert slicer_guard.selected_temperature(
+        {**settings, 'nozzle_volume_type': ['Unknown']}, 'nozzle_temperature', 0, 2) is None
+    assert slicer_guard.selected_temperature(
+        {**settings, 'filament_extruder_variant': ['unknown'] * 12}, 'nozzle_temperature', 0, 2) is None
+
+
 def test_original_incident_and_real_official_candidate_are_distinguished(tmp_path, studio_profiles):
     old = startup_sample(tmp_path / 'incident.zip', load=False)
     candidate = startup_sample(tmp_path / 'resolved.zip')

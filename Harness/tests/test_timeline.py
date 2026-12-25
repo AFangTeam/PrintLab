@@ -345,15 +345,18 @@ def test_unknown_terminal_receipt_and_modified_cover_block_selection(project):
         prepare(project,'v001')
 
 
-def fake_slice(path, *, swap=False, missing=False, changed_material=False, rename=False):
+def fake_slice(path, *, swap=False, missing=False, changed_material=False, rename=False, nozzle_volume_types=None):
     # Output metadata only. The comment cannot operate a printer.
     table = ['#236040','#ECCBA0']
     obj = [2,1] if swap else [1,2]
+    settings = {
+        'curr_bed_type':'Textured PEI Plate','filament_colour':table,
+        'filament_type':['PLA','PETG' if changed_material else 'PLA'],'printer_model':'Bambu Lab A1'}
+    if nozzle_volume_types is not None:
+        settings['nozzle_volume_type'] = nozzle_volume_types
     with zipfile.ZipFile(path,'w') as archive:
         archive.writestr('Metadata/plate_1.gcode','; OFFLINE TEST, NO TOOLPATH')
-        archive.writestr('Metadata/project_settings.config',json.dumps({
-            'curr_bed_type':'Textured PEI Plate','filament_colour':table,
-            'filament_type':['PLA','PETG' if changed_material else 'PLA'],'printer_model':'Bambu Lab A1'}))
+        archive.writestr('Metadata/project_settings.config',json.dumps(settings))
         archive.writestr('Metadata/slice_info.config',
             '<config><plate><metadata key="index" value="1"/>'
             '<filament id="1" color="#236040" used_g="2" used_for_object="true"/>'
@@ -365,7 +368,7 @@ def fake_slice(path, *, swap=False, missing=False, changed_material=False, renam
                                    for i,name in enumerate(('Lid','Tray') if rename else ('Tray','Lid'),1))+'</config>')
 
 
-def simulate_slice(p,monkeypatch,**options):
+def simulate_slice(p,monkeypatch,nozzle_volume_type=None,output_nozzle=None,**options):
     root=core.ROOT
     core.write_json(root/'Runtime/config.json',dict(printer_id=7,slicer_path=str(root/'fixture-slicer')))
     (root/'fixture-slicer').write_text('no executable called')
@@ -374,8 +377,13 @@ def simulate_slice(p,monkeypatch,**options):
     monkeypatch.setattr(slicer_guard,'assert_safe_archive',lambda *a,**kw:{'fixture':True})
     def simulator(command,**kw):
         assert command[0] == str(root/'fixture-slicer') and '--slice' in command
+        if nozzle_volume_type:
+            index = command.index('--nozzle-volume-type')
+            assert command[index + 1] == nozzle_volume_type
+        else:
+            assert '--nozzle-volume-type' not in command
         assert Path(command[-1]).name=='model.3mf'
-        fake_slice(Path(command[command.index('--export-3mf')+1]),**options)
+        fake_slice(Path(command[command.index('--export-3mf')+1]),nozzle_volume_types=output_nozzle,**options)
         return SimpleNamespace(returncode=0,stdout='simulation',stderr='')
     monkeypatch.setattr(core.subprocess,'run',simulator)
     core.write_json(root/'machine.json',dict(printer_model='Bambu Lab A1',machine_start_gcode='',
@@ -384,7 +392,20 @@ def simulate_slice(p,monkeypatch,**options):
         core.write_json(root/(f+'.json'),dict(profile=f))
     mapping=dict(ams_mapping=[0,1],extruder_mapping=[0,0],routing_verified=True)
     return core.slice_project('P001',root/'machine.json',root/'process.json',[root/'one.json',root/'two.json'],
-                              bed_type='Textured PEI Plate',mapping=mapping)
+                              bed_type='Textured PEI Plate',mapping=mapping,nozzle_volume_type=nozzle_volume_type)
+
+
+def test_high_flow_slice_request_is_passed_and_recorded(project, monkeypatch):
+    variant()
+    prepared = prepare(project, 'v003')
+    record = simulate_slice(project, monkeypatch, nozzle_volume_type='High Flow', output_nozzle=['High Flow'])
+    assert record['id'] == prepared['job_id']
+    assert record['requested_nozzle_volume_type'] == 'High Flow'
+    assert record['nozzle_volume_types'] == ['High Flow']
+    mismatch = {'printer_id': 7, 'mapping': {}, 'requested_bed_type': 'Textured PEI Plate',
+                'curr_bed_type': 'Textured PEI Plate', 'sliced_printer_model': 'Bambu Lab A1',
+                'requested_nozzle_volume_type': 'High Flow', 'nozzle_volume_types': ['Standard']}
+    assert '切片喷嘴流量类型与指定配置不一致' in core.print_configuration_issues(mismatch)
 
 
 def test_fresh_job_follows_real_entry_and_rechecks_preview(project,monkeypatch):
