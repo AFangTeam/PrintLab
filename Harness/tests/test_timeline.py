@@ -599,6 +599,20 @@ def test_controlled_retry_has_new_fingerprint_and_no_shared_approval(project,mon
         core.job_fingerprint(project,old_dir,old)
 
 
+def test_controlled_retry_uses_posix_profile_paths_and_accepts_legacy_windows_slashes(project,monkeypatch):
+    variant()
+    prepare(project,'v003')
+    old=simulate_slice(project,monkeypatch)
+    assert old['profile_hashes'] and all('\\' not in rel and rel.startswith('Profiles/') for rel in old['profile_hashes'])
+    old['state']='failed'
+    old['profile_hashes']={rel.replace('/','\\'):sha for rel,sha in old['profile_hashes'].items()}
+    old_dir=core.job_path('P001',old['id'])
+    core.write_json(old_dir/'job.json',old)
+    retry=core.retry_job('P001',old['id'],'legacy windows path retry')
+    assert retry['id']!=old['id']
+    assert (core.job_path('P001',retry['id'])/'Profiles').is_dir()
+
+
 @pytest.mark.parametrize('reason',['archived','empty','missing','stale','duplicate'])
 def test_ineligible_or_ambiguous_stock_is_not_promised(project,monkeypatch,reason):
     items=[dict(SPOOLS[0])]

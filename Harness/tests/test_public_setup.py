@@ -133,7 +133,8 @@ def test_npm_network_retry_is_bounded(tmp_path, monkeypatch, npm_installer):
     with pytest.raises(SystemExit, match='npm ci failed'):
         npm_installer.install(['npm'], tmp_path)
     assert run.call_count == 2
-    assert run.call_args.kwargs['env']['npm_config_fetch_timeout'] == '90000'
+    env_ci = {key.lower(): value for key, value in run.call_args.kwargs['env'].items()}
+    assert env_ci['npm_config_fetch_timeout'] == '90000'
 
 
 @pytest.mark.parametrize('folder', ['Harness/studio', 'scripts/inspector-dependencies'])

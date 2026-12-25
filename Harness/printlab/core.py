@@ -768,7 +768,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             source = derived
         out = jd / "job.gcode.3mf"
         command = [slicer, "--load-settings", ";".join(map(str, copied[:2])), "--load-filaments", ";".join(map(str, copied[2:])), "--arrange", "0" if preserve_layout else "1", "--slice", "1", "--export-3mf", str(out), str(source)]
-        job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {str(x.relative_to(jd)): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
+        job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {x.relative_to(jd).as_posix(): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
         if pending:
             job.update(preparation=pending['preparation'], created_at=pending['created_at'])
         job["requested_bed_type"] = bed_type
@@ -842,10 +842,11 @@ def _fingerprint_for_project(p, jd, job, metadata):
     if not revision_matches(p, job["revision"], job["source_hashes"]):
         raise WorkflowError("Source or model changed; re-slice and request new approval")
     for rel, expected in job["profile_hashes"].items():
-        if digest(safe_path(jd, rel)) != expected:
+        if digest(safe_path(jd, rel.replace("\\", "/"))) != expected:
             raise WorkflowError("Slicing profile changed; approval is stale")
     for rel, expected in job.get("input_hashes", {}).items():
-        if not rel.startswith("Input/") or digest(safe_path(jd, rel)) != expected:
+        norm = rel.replace("\\", "/")
+        if not norm.startswith("Input/") or digest(safe_path(jd, norm)) != expected:
             raise WorkflowError("Controlled slice input snapshot changed; approval is stale")
     actual_sha = digest(safe_path(jd, job["artifact"]))
     if actual_sha != job.get("artifact_sha256"):
@@ -958,13 +959,17 @@ def retry_job(pid, jid, note, mapping=None):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(artifact, target)
         for field, prefix in (("profile_hashes", "Profiles/"), ("input_hashes", "Input/")):
+            category_dir = (old_dir / prefix.rstrip("/")).resolve()
             for rel, expected in old.get(field, {}).items():
-                if not rel.startswith(prefix):
+                norm = rel.replace("\\", "/")
+                if not norm.startswith(prefix):
                     raise WorkflowError("Attempt snapshot crosses its allowed category")
-                source = safe_path(old_dir, rel)
+                source = safe_path(old_dir, norm)
+                if not source.is_relative_to(category_dir):
+                    raise WorkflowError("Attempt snapshot crosses its allowed category")
                 if digest(source) != expected:
                     raise WorkflowError("Original attempt snapshot changed")
-                copied = new_dir / rel
+                copied = new_dir / norm
                 copied.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, copied)
         if digest(target) != old["artifact_sha256"]:
