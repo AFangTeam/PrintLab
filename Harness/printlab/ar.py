@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import core, revisions
+from . import core, revisions, timeline
 
 USDZIP = "/usr/bin/usdzip"
 USDCHECKER = "/usr/bin/usdchecker"
@@ -146,26 +146,25 @@ def _run(command, label):
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise core.WorkflowError(f"{label} failed: {exc}") from exc
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout).strip()[-1000:]
+        detail = "\n".join(s.strip() for s in (result.stderr, result.stdout) if s and s.strip())[-1000:] or "no output"
         raise core.WorkflowError(f"{label} failed: {detail}")
 
 
 def _pack(usda, output):
     usdzip, usdchecker = _require_tools()
     _run([usdzip, "--arkitAsset", str(usda), str(output)], "usdzip")
-    _run([usdchecker, "--arkit", str(output)], "usdchecker --arkit")
     if not Path(output).is_file() or not Path(output).stat().st_size:
         raise core.WorkflowError("usdzip did not produce a non-empty USDZ file")
+    _run([usdchecker, "--arkit", str(output)], "usdchecker --arkit")
 
 
 def export(project, revision=None, *, force=False):
     p = core.project_path(project)
-    pid = core.read_json(p / "project.json").get("id")
-    with core.project_write_lock(p):
+    with core.project_write_lock(p) as pid:
         revision = revision or core.read_json(p / "project.json").get("current_revision")
         if not revision:
             raise core.WorkflowError("Project has no current revision to export")
-        if not re.fullmatch(r"v\d{3,}", str(revision)):
+        if not timeline.REVISION.fullmatch(str(revision)):
             raise core.WorkflowError("Choose a vNNN model revision first.")
         manifest = core.safe_path(p, f"Exports/{revision}/build.json", require_file=False)
         if not manifest.is_file():
@@ -187,8 +186,6 @@ def export(project, revision=None, *, force=False):
             usdz = staged / "model.usdz"
             _write_usda(usda, _prim_name(source.stem), prepared, faces, normals, f"{pid}/{revision}/model.stl")
             _pack(usda, usdz)
-            if not usdz.is_file() or not usdz.stat().st_size:
-                raise core.WorkflowError("AR conversion produced no output")
             output.parent.mkdir(parents=True, exist_ok=True)
             os.replace(usdz, output)
         return {

@@ -188,6 +188,46 @@ def test_conversion_failure_leaves_no_partial_output(project, monkeypatch):
     assert not list(project.glob('.ar-*'))
 
 
+def test_failed_force_reexport_preserves_previous_usdz(project, fake_pack, monkeypatch):
+    first = ar.export('P001')
+    output = project / first['path']
+    original = output.read_bytes()
+
+    def fail(usda, staged):
+        Path(staged).write_bytes(b'partial')
+        raise core.WorkflowError('synthetic usdzip failure')
+
+    monkeypatch.setattr(ar, '_pack', fail)
+    with pytest.raises(core.WorkflowError, match='synthetic usdzip failure'):
+        ar.export('P001', force=True)
+    assert output.read_bytes() == original
+    assert not list(project.glob('.ar-*'))
+
+
+@pytest.mark.parametrize('force', [False, True])
+def test_existing_non_file_usdz_path_is_refused(project, force):
+    output = project / 'Preview/v001/model.usdz'
+    output.mkdir(parents=True)
+    with pytest.raises(core.WorkflowError, match='not a regular file'):
+        ar.export('P001', force=force)
+    assert output.is_dir()
+
+
+@pytest.mark.parametrize('revision', ['v1', '../../x', 'v001/../..'])
+def test_invalid_revision_is_rejected(project, revision):
+    with pytest.raises(core.WorkflowError, match='Choose a vNNN model revision first'):
+        ar.export('P001', revision)
+
+
+def test_export_requires_current_revision(project):
+    metadata_path = project / 'project.json'
+    metadata = core.read_json(metadata_path)
+    metadata.pop('current_revision', None)
+    core.write_json(metadata_path, metadata)
+    with pytest.raises(core.WorkflowError, match='no current revision'):
+        ar.export('P001')
+
+
 def test_tool_check_requires_macos_and_xcode_tools(monkeypatch, tmp_path):
     monkeypatch.setattr(ar.sys, 'platform', 'win32')
     with pytest.raises(core.WorkflowError, match='macOS'):
@@ -196,6 +236,17 @@ def test_tool_check_requires_macos_and_xcode_tools(monkeypatch, tmp_path):
     monkeypatch.setattr(ar, 'USDZIP', str(tmp_path / 'usdzip'))
     monkeypatch.setattr(ar, 'USDCHECKER', str(tmp_path / 'usdchecker'))
     with pytest.raises(core.WorkflowError, match='usdzip'):
+        ar._require_tools()
+
+
+def test_tool_check_reports_missing_usdchecker(monkeypatch, tmp_path):
+    monkeypatch.setattr(ar.sys, 'platform', 'darwin')
+    usdzip = tmp_path / 'usdzip'
+    usdzip.write_text('#!/bin/sh\n', encoding='utf-8')
+    usdzip.chmod(0o755)
+    monkeypatch.setattr(ar, 'USDZIP', str(usdzip))
+    monkeypatch.setattr(ar, 'USDCHECKER', str(tmp_path / 'usdchecker'))
+    with pytest.raises(core.WorkflowError, match='usdchecker'):
         ar._require_tools()
 
 
