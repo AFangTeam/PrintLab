@@ -172,6 +172,10 @@ def parser():
     ep.add_argument("--bed-type", required=True, choices=["Textured PEI Plate"])
     ip = sub.add_parser("inspect-project", help="Verify a full editable 3MF; reject geometry-only and sliced packages")
     ip.add_argument("path")
+    ar_export = sub.add_parser("export-ar", help="Create an iPhone AR Quick Look USDZ from the verified revision STL on macOS; never prints")
+    ar_export.add_argument("project")
+    ar_export.add_argument("--revision")
+    ar_export.add_argument("--force", action="store_true", help="Replace an existing Preview/revision/model.usdz")
     v = sub.add_parser("preview")
     v.add_argument("project")
     v.add_argument("--repair", action="store_true", help="Explicitly restore missing display assets; never changes the frozen build manifest")
@@ -413,6 +417,9 @@ def main(argv=None):
         elif a.command == "inspect-project":
             from . import project3mf
             result = project3mf.inspect(Path(a.path))
+        elif a.command == "export-ar":
+            from . import ar
+            result = ar.export(a.project, a.revision, force=a.force)
         elif a.command == "preview":
             p = core.project_path(a.project)
             if a.repair:

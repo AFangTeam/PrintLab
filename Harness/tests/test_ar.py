@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 import pytest
 
-from printlab import ar, core, ingest
+from printlab import ar, cli, core, ingest
 
 trimesh = pytest.importorskip('trimesh')
 
@@ -266,3 +266,15 @@ def test_real_usdz_export_passes_arkit_checker(project):
     else:
         assert b'metersPerUnit' in payload
     assert result['usdchecker'] == 'ok'
+
+
+def test_cli_export_ar_prints_json_and_refuses_overwrite(project, fake_pack, capsys):
+    assert cli.main(['export-ar', 'P001']) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload['path'] == 'Preview/v001/model.usdz'
+    assert cli.main(['export-ar', 'P001']) == 2
+    failure = json.loads(capsys.readouterr().err)
+    assert 'already exists' in failure['error']
+    assert cli.main(['export-ar', 'P001', '--revision', 'v001', '--force']) == 0
+    reloaded = json.loads(capsys.readouterr().out)
+    assert reloaded['revision'] == 'v001'
