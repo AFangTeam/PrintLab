@@ -5,7 +5,7 @@ from . import core, machine_profiles
 def queue_adapter_issues(model, use_ams):
     issues = []
     if not machine_profiles.single_nozzle_model(model):
-        issues.append('当前队列适配范围为 A1、A1 mini、P1S 和 X1 Carbon。')
+        issues.append('当前队列适配范围为 A1、A1 mini、P1S、P2S 和 X1 Carbon。')
     if use_ams is not True:
         issues.append('PrintLab 队列尚未适配外挂料；Bambuddy 上游支持不等于本版已接好。')
     return issues

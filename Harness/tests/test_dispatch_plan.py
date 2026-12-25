@@ -10,7 +10,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(bambuddy, 'Client', lambda *a, **k: pytest.fail('Planning must be offline'))
 
 
-@pytest.mark.parametrize('model', ['A1', 'Bambu Lab A1 mini', 'P1S', 'X1C'])
+@pytest.mark.parametrize('model', ['A1', 'Bambu Lab A1 mini', 'P1S', 'P2S', 'Bambu Lab P2S', 'X1C'])
 def test_supported_ams_recommends_only_relevant_permission(model):
     result = dispatch_plan.plan(model=model, feeding='ams')
     assert result['preferred_route'] == 'bambuddy_queue'
@@ -33,6 +33,12 @@ def test_unsupported_or_declined_skips_bambuddy_permission_requests(options):
     assert result['permissions_to_recommend'] == []
     assert result['next_step'] == 'prepare_studio_fallback'
     assert result['ready_to_print'] is False
+
+
+def test_unsupported_model_reason_lists_every_queue_model():
+    result = dispatch_plan.plan(model='Unknown future printer', feeding='ams')
+    assert result['preferred_route'] == 'official_studio'
+    assert 'A1、A1 mini、P1S、P2S 和 X1 Carbon' in result['reasons'][0]
 
 
 def test_saved_permission_does_not_trigger_another_permission_question():

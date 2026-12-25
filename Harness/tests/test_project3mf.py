@@ -46,7 +46,7 @@ def test_editable_project_reports_machine_bed_and_filament(tmp_path):
     assert data['studio_project_config_present'] is True
 
 
-@pytest.mark.parametrize('model', ['Bambu Lab A1', 'Bambu Lab A1 mini', 'Bambu Lab P1S', 'Bambu Lab X1 Carbon'])
+@pytest.mark.parametrize('model', ['Bambu Lab A1', 'Bambu Lab A1 mini', 'Bambu Lab P1S', 'Bambu Lab P2S', 'Bambu Lab X1 Carbon'])
 def test_editable_project_keeps_the_actual_machine(tmp_path, model):
     path = tmp_path / 'project.3mf'
     project_archive(path, model_name=model)

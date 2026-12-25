@@ -1,5 +1,9 @@
 # Verification records
 
+## P2S machine support
+
+2026-12-25: P2S 0.4 mm, PLA and Textured PEI completed offline editable-project export, official Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. P2S official machine, process and filament profiles were also confirmed present in the pinned Studio v02.08.02.61 release used by the installation verifier. The offline matrix scripts include P2S. No printer was contacted; Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.
+
 ## v0.5.0 workbench project deletion
 
 The browser check creates two projects in a temporary workspace and opens the target from the project gallery. It cancels once, attempts deletion during an active workbench operation, then confirms after that operation ends. It checks the actual project directory, the original source outside the project, the sibling project's metadata and the gallery after a reload. Both desktop and narrow-screen layouts are exercised. Run `scripts/verify_browser.py` after setup with Playwright and Chromium installed.
