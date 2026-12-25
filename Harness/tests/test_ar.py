@@ -91,3 +91,127 @@ def test_write_usda_declares_millimetre_z_up_mesh(tmp_path):
     assert 'interpolation = "faceVarying"' in text
     assert 'subdivisionScheme = "none"' in text
     assert 'float3[] extent = [(0, 0, 0), (10, 10, 10)]' in text
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.new_project('AR export fixture')
+
+    def render(out, preview):
+        preview.mkdir(parents=True, exist_ok=True)
+        for name in ('cover.png', 'front.png', 'right.png', 'top.png'):
+            Image.new('RGB', (8, 8), 'gray').save(preview / name)
+
+    monkeypatch.setattr(ingest, '_render', render)
+    source = tmp_path / 'box.stl'
+    trimesh.creation.box(extents=[20, 10, 6]).export(source)
+    ingest.ingest('P001', 'v001', source)
+    return core.project_path('P001')
+
+
+@pytest.fixture
+def fake_pack(monkeypatch):
+    calls = []
+
+    def pack(usda, output):
+        calls.append((Path(usda), Path(output)))
+        with zipfile.ZipFile(output, 'w', zipfile.ZIP_STORED) as archive:
+            archive.write(usda, usda.name)
+
+    monkeypatch.setattr(ar, '_pack', pack)
+    return calls
+
+
+def test_export_writes_derived_preview_usdz_without_changing_records(project, fake_pack):
+    manifest_before = (project / 'Exports/v001/build.json').read_bytes()
+    metadata_before = (project / 'project.json').read_bytes()
+    hashes_before = core.revision_files(project, 'v001')
+    result = ar.export('P001')
+    assert result['project_id'] == 'P001'
+    assert result['revision'] == 'v001'
+    assert result['path'] == 'Preview/v001/model.usdz'
+    assert result['url'] == '/api/files/P001/Preview/v001/model.usdz'
+    assert result['vertices'] == 8 and result['triangles'] == 12
+    assert result['dimensions_mm'] == [20.0, 10.0, 6.0]
+    assert result['usdchecker'] == 'ok' and result['size_bytes'] > 0
+    output = project / result['path']
+    assert output.stat().st_size == result['size_bytes']
+    assert fake_pack[0][0].name == 'model.usda'
+    assert fake_pack[0][0].parent != output.parent
+    with zipfile.ZipFile(output) as archive:
+        assert archive.namelist() == ['model.usda']
+        usda = archive.read('model.usda').decode('utf-8')
+    assert 'metersPerUnit = 0.001' in usda and 'upAxis = "Z"' in usda
+    assert 'point3f[] points' in usda and 'int[] faceVertexIndices' in usda
+    assert core.revision_files(project, 'v001') == hashes_before
+    assert (project / 'Exports/v001/build.json').read_bytes() == manifest_before
+    assert (project / 'project.json').read_bytes() == metadata_before
+
+
+def test_existing_usdz_requires_force_and_replaces_only_that_file(project, fake_pack):
+    first = ar.export('P001')
+    output = project / first['path']
+    cover_before = (project / 'Preview/v001/cover.png').read_bytes()
+    output.write_bytes(b'stale')
+    with pytest.raises(core.WorkflowError, match='already exists'):
+        ar.export('P001')
+    assert output.read_bytes() == b'stale'
+    second = ar.export('P001', force=True)
+    assert second['path'] == first['path']
+    assert zipfile.is_zipfile(output)
+    assert (project / 'Preview/v001/cover.png').read_bytes() == cover_before
+    assert len(fake_pack) == 2
+
+
+def test_export_requires_verified_revision(project, fake_pack):
+    with pytest.raises(core.WorkflowError, match='verified build'):
+        ar.export('P001', 'v999')
+    manifest_path = project / 'Exports/v001/build.json'
+    manifest = core.read_json(manifest_path)
+    manifest['verified'] = False
+    core.write_json(manifest_path, manifest)
+    with pytest.raises(core.WorkflowError, match='verified build'):
+        ar.export('P001')
+    assert not (project / 'Preview/v001/model.usdz').exists()
+
+
+def test_conversion_failure_leaves_no_partial_output(project, monkeypatch):
+    def fail(usda, output):
+        Path(output).write_bytes(b'partial')
+        raise core.WorkflowError('synthetic usdzip failure')
+
+    monkeypatch.setattr(ar, '_pack', fail)
+    with pytest.raises(core.WorkflowError, match='synthetic usdzip failure'):
+        ar.export('P001')
+    assert not (project / 'Preview/v001/model.usdz').exists()
+    assert not list(project.glob('.ar-*'))
+
+
+def test_tool_check_requires_macos_and_xcode_tools(monkeypatch, tmp_path):
+    monkeypatch.setattr(ar.sys, 'platform', 'win32')
+    with pytest.raises(core.WorkflowError, match='macOS'):
+        ar._require_tools()
+    monkeypatch.setattr(ar.sys, 'platform', 'darwin')
+    monkeypatch.setattr(ar, 'USDZIP', str(tmp_path / 'usdzip'))
+    monkeypatch.setattr(ar, 'USDCHECKER', str(tmp_path / 'usdchecker'))
+    with pytest.raises(core.WorkflowError, match='usdzip'):
+        ar._require_tools()
+
+
+@pytest.mark.skipif(
+    not (sys.platform == 'darwin' and os.access('/usr/bin/usdzip', os.X_OK) and os.access('/usr/bin/usdchecker', os.X_OK)),
+    reason='macOS Xcode USD tools are unavailable',
+)
+def test_real_usdz_export_passes_arkit_checker(project):
+    result = ar.export('P001')
+    output = project / result['path']
+    assert zipfile.is_zipfile(output)
+    with zipfile.ZipFile(output) as archive:
+        name = next(value for value in archive.namelist() if value.endswith(('.usda', '.usdc')))
+        payload = archive.read(name)
+    if name.endswith('.usda'):
+        assert 'metersPerUnit = 0.001' in payload.decode('utf-8')
+    else:
+        assert b'metersPerUnit' in payload
+    assert result['usdchecker'] == 'ok'

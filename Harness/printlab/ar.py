@@ -1,11 +1,19 @@
 """Export a verified revision STL as an AR Quick Look USDZ on macOS. Never prints."""
 from __future__ import annotations
 
+import os
+import re
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
 
-from . import core
+from . import core, revisions
+
+USDZIP = "/usr/bin/usdzip"
+USDCHECKER = "/usr/bin/usdchecker"
 
 
 def _load_stl(path):
@@ -114,3 +122,83 @@ def _write_usda(path, prim, vertices, faces, normals, source_label):
         "",
     ]
     Path(path).write_text("\n".join(lines), encoding="utf-8")
+
+
+def _prim_name(name):
+    value = re.sub(r"[^A-Za-z0-9_]", "_", name)
+    if not value or not value[0].isalpha():
+        value = "P_" + value
+    return value
+
+
+def _require_tools():
+    if sys.platform != "darwin":
+        raise core.WorkflowError("AR export requires macOS with Xcode command-line tools (usdzip and usdchecker).")
+    for tool in (USDZIP, USDCHECKER):
+        if not os.access(tool, os.X_OK):
+            raise core.WorkflowError(f"AR export requires Xcode command-line tools; missing executable: {tool}")
+    return USDZIP, USDCHECKER
+
+
+def _run(command, label):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise core.WorkflowError(f"{label} failed: {exc}") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()[-1000:]
+        raise core.WorkflowError(f"{label} failed: {detail}")
+
+
+def _pack(usda, output):
+    usdzip, usdchecker = _require_tools()
+    _run([usdzip, "--arkitAsset", str(usda), str(output)], "usdzip")
+    _run([usdchecker, "--arkit", str(output)], "usdchecker --arkit")
+    if not Path(output).is_file() or not Path(output).stat().st_size:
+        raise core.WorkflowError("usdzip did not produce a non-empty USDZ file")
+
+
+def export(project, revision=None, *, force=False):
+    p = core.project_path(project)
+    pid = core.read_json(p / "project.json").get("id")
+    with core.project_write_lock(p):
+        revision = revision or core.read_json(p / "project.json").get("current_revision")
+        if not revision:
+            raise core.WorkflowError("Project has no current revision to export")
+        if not re.fullmatch(r"v\d{3,}", str(revision)):
+            raise core.WorkflowError("Choose a vNNN model revision first.")
+        manifest = core.safe_path(p, f"Exports/{revision}/build.json", require_file=False)
+        if not manifest.is_file():
+            raise core.WorkflowError("A verified build of the selected revision is required.")
+        revisions.source(p, revision)
+        source = core.safe_path(p, f"Exports/{revision}/model.stl")
+        relative = f"Preview/{revision}/model.usdz"
+        output = core.safe_path(p, relative, require_file=False)
+        if output.exists():
+            if not output.is_file():
+                raise core.WorkflowError("Existing AR export path is not a regular file")
+            if not force:
+                raise core.WorkflowError("AR export already exists for this revision; use --force to replace only model.usdz")
+        vertices, faces = _load_stl(source)
+        prepared, faces, normals, dimensions = _prepare_mesh(vertices, faces)
+        with tempfile.TemporaryDirectory(dir=p, prefix=".ar-") as directory:
+            staged = Path(directory)
+            usda = staged / "model.usda"
+            usdz = staged / "model.usdz"
+            _write_usda(usda, _prim_name(source.stem), prepared, faces, normals, f"{pid}/{revision}/model.stl")
+            _pack(usda, usdz)
+            if not usdz.is_file() or not usdz.stat().st_size:
+                raise core.WorkflowError("AR conversion produced no output")
+            output.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(usdz, output)
+        return {
+            "project_id": pid,
+            "revision": revision,
+            "path": relative,
+            "url": core.file_url(pid, relative),
+            "dimensions_mm": [round(float(value), 3) for value in dimensions],
+            "vertices": int(len(prepared)),
+            "triangles": int(len(faces)),
+            "size_bytes": output.stat().st_size,
+            "usdchecker": "ok",
+        }
