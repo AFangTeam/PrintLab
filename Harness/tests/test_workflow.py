@@ -184,6 +184,121 @@ def test_concurrent_submission_starts_only_once(workspace):
     assert core.read_json(core.project_path("P001") / "project.json")["status"] != "completed"
 
 
+def test_stage_only_requires_manual_start_and_never_starts(workspace):
+    _, jd = workspace
+    approve(workspace)
+    client = SimulatedBambuddy()
+    result = bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    assert client.writes == ["library/files", "queue/"]
+    assert client.item["manual_start"] is True and client.item["status"] == "pending"
+    receipt = core.read_json(jd / "dispatch.json")
+    assert receipt["state"] == bambuddy.STAGED_MANUAL_START
+    assert receipt["stage_only"] is True and receipt["manual_start_required"] is True
+    assert receipt["queue_id"] == 99 and receipt["library_file_id"] == 42
+    assert "start_requested_at" not in receipt and "staged_at" in receipt
+    job = core.read_json(jd / "job.json")
+    assert job["state"] == bambuddy.STAGED_MANUAL_START and job["queue_id"] == 99
+    assert result["job"]["state"] == bambuddy.STAGED_MANUAL_START
+    assert result["queue_state"] == "pending" and result["manual_start_required"] is True and result["staged"] is True
+    assert result["matching_task"] is False
+    assert core.read_json(jd / "observation.json")["queue"]["manual_start"] is True
+    assert bambuddy.STAGED_MANUAL_START in bambuddy.ACTIVE_JOB_STATES
+    assert bambuddy.reconcile_active_jobs(lambda **kw: client) == [
+        {"project_id": "P001", "job_id": "Jtest", "state": bambuddy.STAGED_MANUAL_START}]
+    observed = bambuddy.reconcile("P001", "Jtest", client=client)
+    assert observed["job"]["state"] == bambuddy.STAGED_MANUAL_START and observed["manual_start_required"] is True
+    assert client.writes == ["library/files", "queue/"]
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client)
+    with pytest.raises(core.WorkflowError):
+        core.retry_job("P001", "Jtest", "must not duplicate a staged queue item")
+    assert client.writes == ["library/files", "queue/"]
+
+
+def test_staged_item_reconciles_manual_start_and_terminal_states(workspace):
+    _, jd = workspace
+    approve(workspace)
+    client = SimulatedBambuddy()
+    bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    client.item.update(status="printing", manual_start=False)
+    assert bambuddy.reconcile("P001", "Jtest", client=client)["job"]["state"] == "printing"
+    client.item.update(status="completed")
+    assert bambuddy.reconcile("P001", "Jtest", client=client)["job"]["state"] == "awaiting_physical_review"
+    assert client.writes == ["library/files", "queue/"]
+    assert "start_requested_at" not in core.read_json(jd / "dispatch.json")
+
+
+def test_stage_only_ambiguous_queue_response_is_unknown_and_never_starts(workspace):
+    _, jd = workspace
+    approve(workspace)
+    class QueueTimeout(SimulatedBambuddy):
+        def post(self, path, **kwargs):
+            if path == "queue/":
+                self.writes.append(path)
+                self.item = {**kwargs["json"], "id": 99, "status": "pending"}
+                raise httpx.ReadTimeout("Ambiguous response after request")
+            return super().post(path, **kwargs)
+    client = QueueTimeout()
+    with pytest.raises(core.WorkflowError, match="reconciliation"):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    assert client.writes == ["library/files", "queue/"]
+    receipt = core.read_json(jd / "dispatch.json")
+    assert receipt["state"] == "unknown" and receipt["stage_only"] is True
+    assert "queue_id" not in receipt and "start_requested_at" not in receipt
+    assert core.read_json(jd / "job.json")["state"] == "dispatch_unknown"
+    assert bambuddy.reconcile("P001", "Jtest", client=client)["state"] == "unknown"
+    assert client.writes == ["library/files", "queue/"]
+
+
+def test_stage_only_readback_mismatch_stays_unknown_until_reconciled(workspace):
+    _, jd = workspace
+    approve(workspace)
+    class AlteredReadback(SimulatedBambuddy):
+        def post(self, path, **kwargs):
+            result = super().post(path, **kwargs)
+            if path == "queue/":
+                self.item["plate_id"] = 2
+            return result
+    client = AlteredReadback()
+    with pytest.raises(core.WorkflowError, match="reconciliation"):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    assert client.writes == ["library/files", "queue/"]
+    receipt = core.read_json(jd / "dispatch.json")
+    assert receipt["state"] == "unknown" and receipt["stage_only"] is True and receipt["queue_id"] == 99
+    assert "start_requested_at" not in receipt
+    assert core.read_json(jd / "job.json")["state"] == "dispatch_unknown"
+    observed = bambuddy.reconcile("P001", "Jtest", client=client)
+    assert observed["job"]["state"] == "staged_requires_reconciliation"
+    assert observed["job"]["state"] != bambuddy.STAGED_MANUAL_START
+    assert client.writes == ["library/files", "queue/"]
+
+
+def test_stage_only_dry_run_and_non_queue_route_never_write(workspace):
+    _, jd = workspace
+    approve(workspace)
+    client = SimulatedBambuddy()
+    result = bambuddy.submit("P001", "Jtest", client_factory=lambda **kw: client, stage_only=True)
+    assert result["executed"] is False and result["stage_only"] is True and result["manual_start_required"] is True
+    assert client.writes == []
+    job = core.read_json(jd / "job.json")
+    job["mapping"]["transport"] = "bambu_native"
+    core.write_json(jd / "job.json", job)
+    with pytest.raises(core.WorkflowError, match="queue"):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    assert client.writes == [] and not (jd / "dispatch.json").exists()
+
+
+def test_cli_submit_forwards_stage_only_opt_in(workspace, monkeypatch):
+    from printlab import cli
+    captured = {}
+    monkeypatch.setattr(bambuddy, "submit", lambda *a, **kw: captured.update(args=a, kwargs=kw) or {"ready": True})
+    assert cli.main(["submit", "P001", "Jtest", "--execute", "--stage-only"]) == 0
+    assert captured == {"args": ("P001", "Jtest", True), "kwargs": {"stage_only": True}}
+    assert cli.parser().parse_args(["submit", "P001", "Jtest", "--execute"]).stage_only is False
+
+
 def test_archive_or_model_is_not_physical_acceptance(workspace):
     p, jd = workspace
     with pytest.raises(core.WorkflowError):

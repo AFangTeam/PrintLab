@@ -206,6 +206,7 @@ def parser():
     d.add_argument("project")
     d.add_argument("job")
     d.add_argument("--execute", action="store_true", help="Send this approved task; default only validates")
+    d.add_argument("--stage-only", action="store_true", help="With --execute, upload and stage this approved task in the Bambuddy queue only; manual start required, never starts the printer")
     so = sub.add_parser('studio-copy', help='Prepare an unapproved official-app package with identical G-code; never sends')
     so.add_argument('project')
     so.add_argument('job')
@@ -452,7 +453,7 @@ def main(argv=None):
             core.job_fingerprint(core.project_path(a.project), jd, job)
             result = native.run_client(jd, job, "inspect")
         elif a.command == "submit":
-            result = bambuddy.submit(a.project, a.job, a.execute)
+            result = bambuddy.submit(a.project, a.job, a.execute, stage_only=a.stage_only)
         elif a.command == 'studio-copy':
             from . import official
             result = official.prepare(a.project,a.job)
