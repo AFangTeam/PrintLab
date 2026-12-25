@@ -1,6 +1,11 @@
+import hashlib
+import io
 import json
+from unittest.mock import Mock, call
 
 import httpx
+import pytest
+from PIL import Image
 
 from printlab import core, history
 
@@ -61,8 +66,6 @@ def test_pagination_and_identity_dedup(monkeypatch):
 
 
 def test_archive_photo_is_verified_cached_and_rejects_paths(tmp_path, monkeypatch):
-    import io
-    from PIL import Image
     monkeypatch.setattr(core, 'ROOT', tmp_path)
     image = io.BytesIO()
     Image.new('RGB', (2, 2), 'red').save(image, format='PNG')
@@ -83,9 +86,7 @@ def test_archive_photo_is_verified_cached_and_rejects_paths(tmp_path, monkeypatc
 
 
 def test_model_preview_requires_exact_task_and_uses_requested_plate(tmp_path, monkeypatch):
-    import io
     import zipfile
-    from PIL import Image
     monkeypatch.setattr(core, 'ROOT', tmp_path)
     pid, jid = 'P001', 'J20261107-110346-b4156a'
     project = tmp_path / 'Project/P001-example'
@@ -175,3 +176,73 @@ def test_detach_deleted_project_preserves_offline_print_history(tmp_path, monkey
     assert event['project_id'] is None and event['project_name'] is None
     assert event['origin'] == archive['origin'] == 'external'
     assert event['archive_photo_url'] == photo and other == sibling
+
+
+def thumbnail_bytes(fmt='PNG'):
+    buf = io.BytesIO()
+    Image.new('RGB', (64, 64), 'red').save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def test_thumbnail_skips_missing_metadata_and_invalid_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    client = Mock()
+    assert history.archive_thumbnail(client, archive()) is None
+    for source in (None, '', '  ', 1, []):
+        assert history.archive_thumbnail(client, archive(thumbnail_path=source)) is None
+    for aid in (None, 0, -1, True, '7', 1.5):
+        assert history.archive_thumbnail(client, archive(aid, thumbnail_path='x')) is None
+    client.http.get.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
+def test_thumbnail_private_cache_and_offline_reuse(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    source = '../../private/design.png'
+    row = archive(7, thumbnail_path=source)
+    data = thumbnail_bytes()
+    client = Mock()
+    client.http.get.return_value = httpx.Response(200, content=data)
+    tag = hashlib.sha256(source.encode()).hexdigest()[:12]
+    rel = f'Library/References/PrintHistory/ArchiveThumbnails/7-{tag}.png'
+    expected = {'kind': 'archive_thumbnail', 'url': '/api/documents/' + rel}
+    assert history.archive_thumbnail(client, row) == expected
+    assert core.public_document(rel).read_bytes() == data
+    client.http.get.side_effect = httpx.ConnectError('offline')
+    assert history.archive_thumbnail(client, row) == expected
+    client.http.get.assert_called_once_with('archives/7/thumbnail')
+    assert history.archive_thumbnail(client, archive(7, thumbnail_path='new')) is None
+
+
+@pytest.mark.parametrize('case', ['corrupt', 'jpeg', 'oversize', '404', '206'])
+def test_thumbnail_rejects_bad_responses(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    data = thumbnail_bytes('JPEG' if case == 'jpeg' else 'PNG')
+    if case == 'corrupt':
+        data = data[:-16]
+    if case == 'oversize':
+        data = data.ljust(8 * 1024 * 1024 + 1, b'x')
+    client = Mock()
+    client.http.get.return_value = httpx.Response(int(case) if case.isdigit() else 200, content=data)
+    assert history.archive_thumbnail(client, archive(thumbnail_path='x')) is None
+    client.http.get.assert_called_once_with('archives/1/thumbnail')
+    assert not list(tmp_path.iterdir())
+
+
+def test_history_preview_priority(tmp_path, monkeypatch):
+    from printlab import preview_recovery
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    rows = [archive(i, thumbnail_path='private') for i in range(1, 4)]
+    client = Mock()
+    client.get.side_effect = [rows, []]
+    client.http.get.return_value = httpx.Response(200, content=thumbnail_bytes())
+    monkeypatch.setattr(history, 'model_preview',
+                        lambda a, jobs: {'kind': 'sliced_plate'} if a['id'] == 1 else None)
+    saved = Mock(side_effect=lambda index, a: {'kind': 'reference_model'} if a['id'] <= 2 else None)
+    monkeypatch.setattr(preview_recovery, 'saved_preview', saved)
+    result = history.view(force=True, client_factory=lambda: client)
+    assert {r['archive_id']: r['model_preview']['kind'] for r in result['items']} == {
+        1: 'sliced_plate', 2: 'reference_model', 3: 'archive_thumbnail'}
+    assert saved.call_args_list == [call({}, rows[1]), call({}, rows[2])]
+    client.http.get.assert_called_once_with('archives/3/thumbnail')

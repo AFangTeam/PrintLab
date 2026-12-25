@@ -60,12 +60,19 @@ def _model(file):
         raise core.WorkflowError('Cannot read model parts. Check the current GLB.') from exc
 
 
+def _support(row):
+    return any('support' in value or value in ('65102', 'gfs05')
+               for value in (str(row.get(key) or '').strip().lower()
+                             for key in ('material', 'subtype', 'material_number', 'tray_info_idx', 'color_name')))
+
+
 def _swatch(row, source, loaded=None):
     rgba = str(row.get('rgba') or '').lstrip('#').upper()
     if not re.fullmatch('[A-F0-9]{6}([A-F0-9]{2})?', rgba) or rgba[6:] == '00':
         return None
     material = str(row.get('material') or '')
-    if ('support' in material.lower() or row.get('material_number') == '65102'
+    if ((source == 'stock' and (not material.strip() or material.strip().lower() in ('unknown', '未知')))
+            or _support(row)
             or row.get('archived_at') or row.get('id') is None):
         return None
     item = {'name': row.get('color_name') or '#' + rgba[:6], 'hex': '#' + rgba[:6],
@@ -79,21 +86,40 @@ def palette():
     with ThreadPoolExecutor(max_workers=2) as pool:
         stock, status = pool.submit(bambuddy.inventory), pool.submit(bambuddy.device)
         stock, status = stock.result(), status.result()
-    slots = {}
-    for group in (status.get('material_slots') or {}).get('modules', []):
-        for slot in group.get('slots', []):
-            if (slot.get('fresh') and slot.get('state') == 'loaded' and slot.get('assignment_matches')
-                    and slot.get('spool_id') is not None and not status.get('stale') and status.get('state') == 'online'):
-                slots[slot['spool_id']] = slot
     result = []
-    for row in stock.get('items', []):
-        slot = slots.get(row.get('id'))
-        loaded = None
-        if slot and all(row.get(k) == slot.get(k) for k in ('material', 'rgba', 'subtype')):
-            loaded = f"{slot['route']['ams_label']} · {slot['slot_number']}"
-        item = _swatch(row, 'stock', loaded)
+    by_id = {}
+    items = stock.get('items', []) if stock.get('state') == 'online' and not stock.get('stale') else []
+    from collections import Counter
+    counts = Counter(row.get('id') for row in items)
+    for row in items:
+        if (counts[row.get('id')] != 1 or any(row.get(k) == 0 for k in
+                ('remaining_weight', 'estimated_remaining_weight', 'actual_remaining_weight'))):
+            continue
+        item = _swatch(row, 'stock')
         if item:
             result.append(item)
+            by_id[row['id']] = (row, item)
+
+    if status.get('state') == 'online' and status.get('stale') is False:
+        for group in (status.get('material_slots') or {}).get('modules', []):
+            for slot in group.get('slots', []):
+                if not slot.get('fresh') or slot.get('state') != 'loaded' or _support(slot):
+                    continue
+                label = (slot.get('route') or {}).get('ams_label') or group.get('name')
+                number = slot.get('slot_number')
+                if not label or number is None:
+                    continue
+                key = slot.get('slot_key') or f'{label}:{number}'
+                row, item = by_id.get(slot.get('spool_id'), (None, None))
+                if not (slot.get('assignment_matches') and item and not item['loaded']
+                        and all(row.get(k) == slot.get(k) for k in ('material', 'rgba', 'subtype'))):
+                    item = _swatch(dict(slot, id=key), 'ams')
+                    if not item:
+                        continue
+                    item.pop('spool_id')
+                    result.append(item)
+                item.update(loaded=f'{label} · {number}', slot_key=key,
+                            remain=slot.get('reported_remaining_percent', slot.get('remain')))
     # A local color chart is useful before onboarding or when the inventory is offline.
     chart = core.safe_path(core.ROOT, 'Library/Materials/colors.json', require_file=False)
     for row in core.read_json(chart, {}).get('items', []):
@@ -108,12 +134,12 @@ def palette():
             ('紫藤', '#AFA0DB'), ('珊瑚', '#DA6557'), ('橙黄', '#ECA93F'), ('暖沙', '#D7B792'),
         ]
         return [dict(id=rgb, name=name, hex=rgb, source='reference') for name,rgb in references]
-    return sorted(result, key=lambda s: (not s['loaded'], s['material'], s['name']))
+    return sorted(result, key=lambda s: (s['source'] != 'ams', not s['loaded'], s['material'], s['name']))
 
 
-def _state(p):
+def _state(p, revision=None):
     project = core.read_json(p/'project.json')
-    rev = project.get('current_revision') or 'concept'
+    rev = revision if revision is not None else project.get('current_revision') or 'concept'
     if not isinstance(rev, str) or (rev != 'concept' and not re.fullmatch(r'v[0-9]+', rev)):
         raise core.WorkflowError('Invalid project revision')
     source = f'Exports/{rev}/model.glb'
@@ -145,9 +171,9 @@ def _present(state, swatches):
     for group in [state['assignments'], (state['confirmed'] or {}).get('assignments', {}),
                   *(p['assignments'] for p in state['proposals'])]:
         for item in group.values():
-            if item['source'] in ('stock','chart') and item['id'] not in available:
+            if item['source'] in ('stock', 'chart', 'ams') and item['id'] not in available:
                 item['unavailable'] = True
-    return {**state, 'palette': swatches}
+    return {**state, 'palette': swatches, 'loaded_ams': [s for s in swatches if s.get('loaded')]}
 
 
 def get(pid, *, with_palette=True, swatches=None):
@@ -171,7 +197,7 @@ def _paint(parts, current, edits, swatches):
         if value is None:
             result.pop(key, None)
         elif isinstance(value, str) and value in lookup:
-            result[key] = {k:v for k,v in lookup[value].items() if k != 'loaded'}
+            result[key] = {k:v for k,v in lookup[value].items() if k not in ('loaded', 'remain', 'slot_key')}
         elif isinstance(value, str) and re.fullmatch('#[0-9a-fA-F]{6}', value):
             result[key] = dict(id=value.upper(), name=value.upper(), hex=value.upper(), source='custom')
         else:
@@ -265,4 +291,12 @@ def edit(pid, change, actor='agent', *, swatches=None):
                assignments=current, proposals=proposals, confirmed=confirmed, history=history[-19:]+[entry])
         book['last'] = binding
         core.write_json(file, book)
+        saved = updated if action == 'propose' else current
+        if len({item['hex'].upper() for item in saved.values()}) >= 2:
+            try:
+                from . import tags
+                tags.add_ai_tag('project', state['project_id'], '多色')
+            except Exception:
+                # A separate, optional label must never invalidate a committed color edit.
+                pass
         return _present(_state(p)[0], swatches)

@@ -165,6 +165,7 @@ def slot_overview(status, assignments=(), inventory_rows=(), observed_at=None, n
                           "subtype": live_item.get("subtype"), "color_name": live_item.get("color_name"), "rgba": color,
                           "material_number": text(spool.get("material_number")) if matched else None,
                           "spool_id": spool_id if matched else None, "assignment_matches": matched,
+                          "tray_info_idx": tray.get("tray_info_idx"),
                           "reported_remaining_percent": remain, "remaining_basis": "device_report" if remain is not None else "unknown",
                           "actual_remaining_weight": None, "fresh": fresh, "source_timestamp": status.get("last_ams_update"),
                           "route": {"ams_label": name, "nozzle_number": logical_nozzle,

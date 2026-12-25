@@ -4,6 +4,29 @@
 
 把一个想法，接着做成一件拿得起来的东西。
 
+![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
+
+## v1.0 更新亮点
+
+- **五个常用页面，一个设置抽屉。** 黑曜石深色和冷霜浅色共用 96 px 图标栏。打印机、模型、项目、收藏、耗材各有入口，合并了重复的图册。点 **+** 就能记下新想法。
+- **打开首页就能看打印。** 3D 机舱里，翡翠色同心刻度盘和亮弧随任务旋转，发光切口环标出当前层，喷嘴光核与局部照明跟随移动。缺少实时位置和切片轨迹时会标明模拟扫动。底部显示 AMS 余量，同页可切到打印记录。
+- **按时间找模型，按项目看过程。** 从模型时间轴回到所属项目和具体版本，也能一键把外部打印纳入项目。需求、设计演进、文件和分盘保留在项目中。
+- **手动标签和 Agent 建议。** 支持自由命名、多选筛选、继承项目标签，也能确认或静音建议。工作台会自动识别并建议“多色”标签。
+- **统一收藏，直接核验分盘。** 项目、版本、打印模型和外部灵感放在一起。打开项目就能核验设备、耗材并确认清板。星标与标签独立保存到 `Library/References/stars.json` 和 `tags.json`，不改写原有的 `project.json` 和 `favorites.json`。[升级与回退](docs/UPGRADING.md)
+- **中英文即时切换。** 顶栏 **EN / 中** 和设置里都能切换，无需外部翻译服务。安装时 Agent 会按你的语言配置工作区。
+- **从已装耗材直接取色。** 在设计配色页点选 3D 部件，对比配色方案，查看 AMS 实装槽位、颜色和可用余量。
+- **连接恢复与桌面体验。** 缺图时复用 Bambuddy 归档缩略图，省去重新渲染。本机连接失败时可不带凭据探测备用回环端口。macOS 应用默认打开打印机，⌘1–5 直达五个页面。设置里的“关于”可查看版本、PolyForm Noncommercial 1.0.0 许可、声明和第三方致谢。
+
+截图来自运行中的英文工作台，模型和设备读数均为合成演示数据。
+
+![Printed models with project links and tags](docs/images/printlab-v1-models-tags-en.png)
+
+![Design Colours with loaded AMS swatches](docs/images/printlab-v1-colors-ams-en.png)
+
+### 社区致谢
+
+感谢 [@Ali-Shaikh](https://github.com/Ali-Shaikh) ([PR #16](https://github.com/AFangTeam/PrintLab/pull/16))、[@ScaredBow](https://github.com/ScaredBow) ([PR #15](https://github.com/AFangTeam/PrintLab/pull/15))、[@netflash](https://github.com/netflash) ([PR #17](https://github.com/AFangTeam/PrintLab/pull/17))、[@DanceWithFeathers](https://github.com/DanceWithFeathers) ([Issue #14](https://github.com/AFangTeam/PrintLab/issues/14)) 和 [@Chriswaz](https://github.com/Chriswaz) ([Issue #7](https://github.com/AFangTeam/PrintLab/issues/7)) 提交改进和反馈问题。
+
 PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协作流程，面向 **Mac / Windows + Codex + 拓竹打印机**。你描述需求，Codex 协助选外形、建立模型、比较切片，再把版本、材料、打印记录和实物反馈保存在同一个工作空间。
 
 ## 看视频了解 PrintLab
@@ -20,7 +43,7 @@ PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协�
 
 ## 从这里开始
 
-首次启动后打开**项目图册**，你会看到空的项目列表，打印机也处于未配置状态。
+首次启动进入**打印机**，从侧栏打开**项目**，你会看到空的项目列表，打印机也处于未配置状态。
 
 把仓库链接和下面这段话发给具有本机终端、文件读写能力的 Codex 或其他 Agent。
 
@@ -28,6 +51,8 @@ PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协�
 
 <details>
 <summary>给 Agent 的安装与验收说明</summary>
+
+Agent 按主人语言执行 `printlab onboarding language zh-CN` 或 `en-GB`，不确定时选 `auto`。浏览器里手动选择的语言优先。
 
 先读 AGENTS.md 和[上手指南](docs/AGENT_START.md)，在同一个长期工作空间启动并验证工作台，建立共享资料的 Sarah 和 Mike。按[入门协议](docs/ONBOARDING.md)处理宿主限制、用户授权和角色读回，交代工作空间、工作台地址、角色入口、验证结果与下一步。安装不包含打印授权。
 
@@ -67,7 +92,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南](docs/WINDOWS.md)。
 
-工作台界面目前为中文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
+工作台支持简体中文和英文。默认首页、安装和核心 Agent 协作说明采用英文，部分深入指南及项目模板仍为中文；Agent 可以按你的语言偏好解释。详见 [语言范围](docs/LANGUAGE.md)。
 
 ## v0.7.0 设计配色
 
@@ -85,7 +110,7 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 
 ## 工作台里有什么
 
-- 在项目图册查看模型和设计版本。打开项目，点击 **删除项目**，核对名称和编号后点 **永久删除**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
+- 在项目页查看模型和设计版本。打开项目，点击 **删除项目**，核对名称和编号后点 **永久删除**。工作台会清理本地项目文件夹、待打印条目和该项目的购物需求。
 - Bambuddy 提供的设备、材料与已捕获打印历史。
 - 灵感收藏、个人偏好和每轮选图记录。
 - 跨项目配件清单、库存与采购记录。

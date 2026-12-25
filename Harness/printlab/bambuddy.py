@@ -8,6 +8,8 @@ from __future__ import annotations
 import datetime as dt
 import copy
 import time
+import ipaddress
+import re
 import uuid
 import json
 import zipfile
@@ -19,12 +21,63 @@ import httpx
 from . import core, materials
 
 
+DEFAULT_URL = "http://127.0.0.1:8017"
+
+
+def service_url(value):
+    if not isinstance(value, str) or not value.isprintable() or re.search(r"[\s\\?#]", value):
+        return None
+    try:
+        parsed = urlparse(value)
+        if (parsed.scheme not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.port == 0 or parsed.netloc.endswith(":")):
+            return None
+        httpx.URL(value)
+    except (ValueError, httpx.InvalidURL):
+        return None
+    return value.rstrip("/")
+
+
+def probe_service(timeout=1.5):
+    """Check reachability only. Never load API keys, follow redirects or change routing."""
+    base = service_url(core.config().get("bambuddy_url", DEFAULT_URL))
+    result = dict(configured_url=base, reachable=False, active_url=None,
+                  alternate_found=False, alternate_url=None, message="Invalid Bambuddy URL")
+    if not base:
+        return result
+
+    def reachable(url):
+        try:
+            options = dict(timeout=timeout, trust_env=False, follow_redirects=False)
+            response = httpx.get(url + "/api/v1/health", **options)
+            if response.status_code == 404:
+                response = httpx.get(url + "/", **options)
+            return 200 <= response.status_code < 300 or response.status_code in (401, 403)
+        except (httpx.HTTPError, httpx.InvalidURL):
+            return False
+
+    if reachable(base):
+        return dict(result, reachable=True, active_url=base, message="Configured endpoint reachable")
+    parsed = urlparse(base)
+    try:
+        loopback = ipaddress.ip_address(parsed.hostname).is_loopback
+    except ValueError:
+        loopback = parsed.hostname == "localhost"
+    alternate = {8017: 8000, 8000: 8017}.get(parsed.port)
+    if loopback and alternate:
+        url = str(httpx.URL(base).copy_with(port=alternate))
+        if reachable(url):
+            return dict(result, reachable=True, active_url=url, alternate_found=True,
+                        alternate_url=url, message="Alternate endpoint reachable. Check Bambuddy settings.")
+    return dict(result, message="Check Bambuddy service and configured port")
+
+
 class Client:
     def __init__(self, write=False):
         cfg = core.config()
-        base = cfg.get("bambuddy_url", "http://127.0.0.1:8017").rstrip("/")
-        parsed = urlparse(base)
-        if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password:
+        base = service_url(cfg.get("bambuddy_url", DEFAULT_URL))
+        if not base:
             raise core.WorkflowError("Invalid Bambuddy service URL")
         secret = core.read_json(core.ROOT / "Runtime/private/bambuddy.json", {})
         key = secret.get("write_api_key" if write else "read_api_key")
@@ -390,6 +443,8 @@ def preflight(p, jd, job, approval, client, *, native=False, official=False):
     validate_ready(status, job["mapping"], cleared_finished=native or official, cancelled_reprint=cancelled_reprint,
                    printer_model=job.get('sliced_printer_model'))
     validate_slice_route(jd, job, status)
+    from . import color_binding
+    color_binding.require_loaded(p, job, status, client)
     if native or official:
         validate_native_filaments(status, job['mapping'])
     queue = client.get("queue/")
@@ -448,6 +503,8 @@ def submit(pid, jid, execute=False, client_factory=None):
                 current_status = client.get(f"printers/{job['printer_id']}/status")
                 validate_ready(current_status, job["mapping"], printer_model=job.get('sliced_printer_model'))
                 validate_slice_route(jd, job, current_status)
+                from . import color_binding
+                color_binding.require_loaded(p, job, current_status, client)
                 original_trays, current_trays = reported_trays(status), reported_trays(current_status)
                 identity_fields = ('tray_type', 'tray_color', 'tray_sub_brands', 'tray_info_idx', 'tray_id_name')
                 if any(original_trays[slot].get(field) != current_trays[slot].get(field)

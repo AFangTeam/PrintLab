@@ -6,6 +6,8 @@ English is the primary language for maintained project instructions. Communicate
 
 ## First installation
 
+During setup, run `printlab onboarding language en-GB` or `printlab onboarding language zh-CN` to match the owner's language. Use `printlab onboarding language auto` when unsure. An explicit browser choice takes priority.
+
 Read `docs/AGENT_START.md` for setup, verification and role creation. Installation details are in `docs/SETUP.md`, third-party sources in `docs/DEPENDENCIES.md`, and device support in `docs/PRINTING.md`. Within the user's authorization, obtain third-party tools independently from their original authors and record versions and verification results. Setup downloads workbench dependencies from PyPI/npm.
 
 The workspace root is this checkout. The Mac CLI is `./Harness/bin/printlab`; Windows uses `Harness/bin/printlab.ps1`. Check current `--help` before choosing arguments. Continue existing models, environments and user configuration.

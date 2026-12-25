@@ -1,3 +1,4 @@
+import {t as tr} from './i18n.js';
 import React, {useEffect, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -43,7 +44,7 @@ function createPreview(host, url, up, setStatus) {
   renderer.shadowMap.autoUpdate = false;
   const canvas = renderer.domElement;
   Object.assign(canvas.style, {display: 'block', width: '100%', height: '100%', cursor: 'grab'});
-  canvas.setAttribute('aria-label', '轻点选择部件，拖动旋转，滚轮或双指缩放');
+  canvas.setAttribute('aria-label', tr("轻点选择部件，拖动旋转，滚轮或双指缩放"));
   host.appendChild(canvas);
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, .01, 100);
   const controls = new OrbitControls(camera, canvas);
@@ -270,11 +271,14 @@ export default function ColorModel({url, colors, selected, onSelect, original = 
     return () => { preview.current?.dispose(); preview.current = null; };
   }, [url, up]);
   useEffect(() => {
+    host.current?.querySelector('canvas')?.setAttribute('aria-label', tr("轻点选择部件，拖动旋转，滚轮或双指缩放"));
+  });
+  useEffect(() => {
     preview.current?.update({colors, selected, onSelect, original, isolated, frame});
   }, [url, up, colors, selected, onSelect, original, isolated, frame]);
   return <div className="color-model" style={{position: 'absolute', inset: 0}}>
     <div ref={host} style={{position: 'absolute', inset: 0}}/>
-    {status === 'loading' && <div className="model-loading" role="status"><LoaderCircle className="spin" size={22}/>载入模型</div>}
-    {(status === 'error' || status === 'empty') && <div className="model-empty" role="status"><Box size={32}/>{status === 'error' ? '三维预览暂不可用' : '模型预览待生成'}</div>}
+    {status === 'loading' && <div className="model-loading" role="status"><LoaderCircle className="spin" size={22}/>{tr("载入模型")}</div>}
+    {(status === 'error' || status === 'empty') && <div className="model-empty" role="status"><Box size={32}/>{status === 'error' ? tr("三维预览暂不可用") : tr("模型预览待生成")}</div>}
   </div>;
 }

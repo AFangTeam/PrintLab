@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from . import core
 
 RECORD = "Review/Publication/record.json"
+OPS_GUIDE = "Library/Publishing/MakerWorld运营.md"
 LABELS = {"checked": "已核对", "missing": "缺失", "not_allowed": "不允许", "not_applicable": "不适用"}
 
 
@@ -259,7 +260,7 @@ def check(pid):
         if valid:
             valid_photos.append(photo)
     if kind in {"original", "remix"}:
-        need("real_cover", any(x.get("path") == record.get("cover_photo") for x in valid_photos), "模型封面采用已核对的真实打印照片。")
+        need("real_cover", any(x.get("path") == record.get("cover_photo") for x in valid_photos), "封面比对与备用实拍须为已核对的真实打印照片。另按 Library/Publishing/README.md 核对 B 版装机场景封面，打印件用实色，配套器材用线稿，右下保留 AFANG 标志，画面无箭头和标题。")
     for h in profile_hashes:
         need("profile_photo_" + h[:8], any(x.get("profile_sha256") == h for x in valid_photos), "每份打印配置至少有一张对应实物照片；仅渲染或不同配置的照片不通过。")
     validation = record.get("validation", {})
@@ -301,6 +302,10 @@ def prepare(pid):
         lines += [f"- 照片：{x.get('path')}；模型SHA256：{x.get('artifact_sha256')}；配置SHA256：{x.get('profile_sha256') or '不适用/待填'}" for x in record.get('photos', [])]
         lines += ["", "## 核对结果", ""]
         lines += [f"- {x['label']} · {x['id']}：{x['reason']}" for x in result["checks"]]
+        guide = core.ROOT / OPS_GUIDE
+        if record.get("platform") == "MakerWorld" and guide.is_file() and not guide.is_symlink():
+            lines += ["", "## 运营备忘（仅内部核对，不上传）", "",
+                      f"流程来源 {OPS_GUIDE}", "", guide.read_text(encoding="utf-8")]
         (out / "review.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         lines = ["# 公开描述草稿 · 待审", "", str(record.get("title") or "【待填标题】"), "", "## 来源与署名", ""]
         for src in record.get("sources", []):

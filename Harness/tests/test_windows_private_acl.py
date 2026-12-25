@@ -47,7 +47,10 @@ finally:
 
 root = Path(sys.argv[1])
 source = Path(sys.argv[2])
-shutil.copytree(source / 'config', root / 'config')
+shutil.copytree(source / 'Templates', root / 'Templates')
+(root / 'config').mkdir()
+for example in (source / 'config').glob('*.example'):
+    shutil.copy2(example, root / 'config' / example.name)
 directory = root / 'Runtime/private'
 directory.mkdir(parents=True)
 secret = directory / 'existing.json'

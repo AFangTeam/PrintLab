@@ -74,7 +74,10 @@ def export(pid, revision, machine, process, filaments, bed_type):
     if manifest.get('verified') is not True:
         raise core.WorkflowError('Export requires a verified model build')
     core.validate_build_lineage(p, revision, manifest)
-    source = out_dir / 'model.3mf'
+    from . import color_binding
+    source = out_dir / ('parts.3mf' if manifest.get('color_design') else 'model.3mf')
+    color_binding.require_input(p, revision, manifest, source.relative_to(p).as_posix() if source.is_file() else None,
+                                len(filaments))
     if source.is_file():
         source_info = three_mf.inspect(source, len(filaments))
     else:
@@ -105,6 +108,15 @@ def export(pid, revision, machine, process, filaments, bed_type):
         if output.exists() or receipt.exists():
             raise core.WorkflowError('Native project already exists; create a new revision')
         core.validate_build_lineage(p, revision, manifest)
+        pending = None
+        if manifest.get('revision_kind') == 'reprint':
+            current = core.read_json(p/'project.json')
+            pending = core.current_attempt(p, current)
+            if (current.get('current_revision') != revision or not pending or pending.get('state') != 'awaiting_slice'
+                    or current.get('current_job_id') != pending['id'] or not pending.get('preparation')
+                    or core.revision_files(p, revision) != pending['source_hashes']):
+                raise core.WorkflowError('请在新准备的版本切片前导出可编辑工程，已切片的文件保持不变。')
+            color_binding.require_input(p, revision, manifest, source.relative_to(p).as_posix(), len(filaments))
         try:
             with tempfile.TemporaryDirectory(prefix='printlab-project-') as tmp:
                 selected_process = Path(tmp) / 'process.json'
@@ -118,6 +130,7 @@ def export(pid, revision, machine, process, filaments, bed_type):
             if run.returncode or not temporary.is_file():
                 raise core.WorkflowError('Bambu Studio could not export the full project')
             result = inspect(temporary, len(filaments))
+            color_binding.require_editable(temporary, manifest)
             if machine_profiles.model_id(result['printer_model']) != machine_profiles.model_id(target_model):
                 raise core.WorkflowError('Bambu Studio changed the selected printer model')
             if result['bed_type'] != bed_type:
@@ -130,6 +143,14 @@ def export(pid, revision, machine, process, filaments, bed_type):
                       'slicer_sha256': core.digest(slicer), 'bed_type_override': bed_type, 'result': result,
                       'purpose': 'editable Bambu Studio project; not sliced or approved for printing'}
             core.write_json(receipt, record)
+            if pending:
+                # Bind only these new files. No other source changes are accepted.
+                snapshots = {**pending['source_hashes'], output.relative_to(p).as_posix(): result['sha256'],
+                             receipt.relative_to(p).as_posix(): core.digest(receipt)}
+                job_file = core.job_path(pid, pending['id'])/'job.json'
+                if core.read_json(job_file) != pending or core.revision_files(p, revision) != snapshots:
+                    raise core.WorkflowError('文件或准备任务已变化，请先核对导出的工程。')
+                core.write_json(job_file, dict(pending,source_hashes=snapshots))
             return result
         finally:
             temporary.unlink(missing_ok=True)

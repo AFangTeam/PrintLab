@@ -105,8 +105,9 @@ def _bound_archive(state, job, project, directory):
 
 
 def check(pid, job_id):
-    """Report differences for the selected plate only. Never infer per-part correctness."""
-    result = dict(job_id=job_id, status='unknown', missing=[], extra=[], print_authorized=False)
+    """Report palette coverage separately from explicit per-part evidence."""
+    result = dict(job_id=job_id, status='unknown', palette_status='unknown',
+                  part_status='unknown', missing=[], extra=[], print_authorized=False)
     try:
         state = colors.get(pid, with_palette=False)
         if not state.get('confirmed'):
@@ -125,6 +126,14 @@ def check(pid, job_id):
         with zipfile.ZipFile(path) as archive:
             selected, settings, multiple = _metadata(archive, plate)
             used, support = _used_colors(selected, settings)
+            from . import color_binding
+            by_name = {part['name']: assignments[part['id']]['hex'] for part in state['parts']}
+            manifest = core.read_json(project/'Exports'/state['revision']/'build.json', {})
+            design_rows = manifest.get('color_design', {}).get('parts', [])
+            ids = {row['name']: row['filament_id'] for row in design_rows}
+            object_ids = {row['name']: row['object_id'] for row in design_rows}
+            if len(by_name) == len(assignments) and not multiple:
+                result['part_status'] = color_binding.compare(archive, by_name, settings, ids or None, object_ids or None)
         split = multiple or job.get('mapping', {}).get('plate_variant') not in (None, 'complete')
         design, actual = set(expected), set(used)
         missing, extra = sorted(design-actual), sorted(actual-design)
@@ -137,13 +146,24 @@ def check(pid, job_id):
         else:
             result['status'] = 'match'
             message = f'第 {plate} 盘的用色集合与确认配色一致。'
+        result['palette_status'] = result['status']
+        if result['part_status'] == 'mismatch':
+            result['status'] = 'mismatch'
+            message += '部件与耗材的对应关系有误。'
+        elif result['part_status'] == 'match' and result['status'] == 'match':
+            message += '已核对具名部件的耗材映射。'
+        else:
+            # Preserve the legacy set-only report for old callers, never elevate it to part evidence.
+            if design_rows and result['status'] == 'match':
+                result['status'] = 'unknown'
+            message += '缺少逐件映射证据。'
         if state['assignments'] != assignments:
             message += '草稿已变化，核对依据仍是已确认配色。'
         if support:
             message += '已排除仅用于支撑的耗材。'
         if len(used) != len(actual) or len(expected) != len(design):
             message += '同色合并统计。'
-        result['message'] = message + '仅核对颜色，部件对应和实装耗材仍需核验，不代表打印授权。'
+        result['message'] = message + '仍需核验切片预览与实装耗材，不代表打印授权。'
     except Uncertain as exc:
         result['message'] = str(exc)
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RuntimeError,

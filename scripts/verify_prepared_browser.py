@@ -82,11 +82,12 @@ def main():
                 raise RuntimeError('Fixture server startup timed out')
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
-                page = browser.new_page(viewport={'width':1440,'height':1100})
+                page = browser.new_page(locale='zh-CN', viewport={'width':1440,'height':1100})
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(f'http://127.0.0.1:{port}/#/prepared')
-                page.locator('main img').evaluate('(image) => image.decode()')
+                page.locator('.plates button').first.click()
+                page.locator('.prepared-visual img').evaluate('(image) => image.decode()')
                 page.get_by_role('button',name='核验设备与材料',exact=True).click()
                 if sys.platform == 'darwin':
                     page.get_by_role('heading',name='核验通过',exact=True).wait_for()

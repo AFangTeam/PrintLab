@@ -1,5 +1,7 @@
 # Design colors
 
+In v1.0 open Projects → Design Colours. Choose a part and select a swatch under Loaded in AMS. Unidentified slots cannot supply a colour. Check the actual filament and route again before printing. A multicolour design can receive a Multicolor suggestion.
+
 Select **设计配色** in a project's header. Click a part on the model or in the list, then choose a swatch. Use **单件** to inspect a small or hidden part and **原色** to compare with the original GLB. Changes are saved to the project. **存为方案** saves a named option. **确认配色** records a design decision. Subsequent edits keep the confirmed palette available separately.
 
 ## Share the design with an agent

@@ -2,6 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 import pytest
+from printlab import core
+from profile_samples import TEMPLATES, profile, studio_profiles
 
 spec=importlib.util.spec_from_file_location('printlab_profile_resolver',Path(__file__).parents[1]/'resolve_bambu_profiles.py')
 resolver=importlib.util.module_from_spec(spec);spec.loader.exec_module(resolver)
@@ -32,26 +34,53 @@ def test_missing_or_cyclic_references_fail(tmp_path):
  with pytest.raises(ValueError,match='Cyclic'):r.resolve('a')
 
 
-def test_installed_candidate_preserves_real_x2d_templates():
- p=(Path(__file__).resolve().parents[2] / 'Library/Devices/X2D/SlicerProfiles/02.08.02.61/validated-native-v2/machine.json')
- if not p.exists():pytest.skip('Installed official profile candidate unavailable')
- data=json.loads(p.read_text());provenance=json.loads(p.with_suffix('.sources.json').read_text())
- assert 'X2D start gcode' in data['machine_start_gcode']
- assert 'M109 S205' not in data['machine_start_gcode']
- assert len(provenance['source_files'])==8
- assert provenance['output_sha256']==resolver.digest(p)
+def test_installed_candidate_preserves_real_x2d_templates(tmp_path, studio_profiles):
+    output = tmp_path / 'candidate/machine.json'
+    receipt = resolver.write_candidate(studio_profiles, output)
+    data = json.loads(output.read_text(encoding='utf-8'))
+    assert {key: data[key] for key in TEMPLATES} == TEMPLATES
+    assert 'M109 S205' not in data['machine_start_gcode']
+    assert len(receipt['source_files']) == 8
+    assert receipt['output_sha256'] == resolver.digest(output)
 
 
-def test_all_native_candidate_source_hashes_match():
- root=(Path(__file__).resolve().parents[2] / 'Library/Devices/X2D/SlicerProfiles/02.08.02.61/validated-native-v2')
- if not root.exists():pytest.skip('Installed official profile candidates unavailable')
- for receipt_path in root.glob('*.sources.json'):
-  receipt=json.loads(receipt_path.read_text())
-  output=receipt_path.with_name(receipt_path.name.replace('.sources.json','.json'))
-  data=json.loads(output.read_text())
-  assert not data.get('inherits') and not data.get('include')
-  assert receipt['output_sha256']==resolver.digest(output)
-  for source in receipt['source_files']:
-   assert source['sha256']==resolver.digest(Path(source['path']))
-  if 'selection_source' in receipt:
-   source=receipt['selection_source'];assert source['sha256']==resolver.digest(Path(source['path']))
+def test_all_native_candidate_source_hashes_match(tmp_path, studio_profiles):
+    sources = [studio_profiles]
+    for name in ('material-basic', 'material-red', 'process'):
+        folder = studio_profiles.parent.parent / name
+        folder.mkdir()
+        profile(folder, 'base', setting=1)
+        sources.append(profile(folder, name, inherits='base', parameter=2))
+    outputs = []
+    for source in sources:
+        output = tmp_path / 'candidate' / source.name
+        resolver.write_candidate(source, output)
+        outputs.append(output)
+        data = json.loads(output.read_text(encoding='utf-8'))
+        receipt = json.loads(output.with_suffix('.sources.json').read_text(encoding='utf-8'))
+        assert not data.get('inherits') and not data.get('include')
+        assert receipt['output_sha256'] == resolver.digest(output)
+        for dependency in receipt['source_files']:
+            assert dependency['sha256'] == resolver.digest(Path(dependency['path']))
+    assert core.checked_profile_sources(outputs) == {p: p.with_suffix('.sources.json') for p in outputs}
+
+
+@pytest.mark.parametrize('change', ['included_template', 'parent', 'missing_source', 'output'])
+def test_profile_drift_is_rejected_without_rewriting_receipts(tmp_path, studio_profiles, change):
+    output = tmp_path / 'candidate/machine.json'
+    resolver.write_candidate(studio_profiles, output)
+    receipt = output.with_suffix('.sources.json')
+    before = receipt.read_bytes()
+    assert core.checked_profile_sources([output]) == {output: receipt}
+    if change == 'included_template':
+        profile(studio_profiles.parent, 'layer_change_gcode', layer_change_gcode='; newer release')
+    elif change == 'parent':
+        profile(studio_profiles.parent, 'base', machine_start_gcode='; changed base')
+    elif change == 'missing_source':
+        (studio_profiles.parent / 'base.json').unlink()
+    else:
+        output.write_bytes(output.read_bytes() + b' ')
+    reason = 'differs from its resolved-source manifest' if change == 'output' else 'dependency changed'
+    with pytest.raises(core.WorkflowError, match=reason):
+        core.checked_profile_sources([output])
+    assert receipt.read_bytes() == before

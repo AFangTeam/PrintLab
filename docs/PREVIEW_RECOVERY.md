@@ -1,5 +1,7 @@
 # 找回已有打印记录的模型预览
 
+The v1.0 timeline checks saved previews first and can reuse an existing Bambuddy archive thumbnail without another render. A thumbnail identifies a record visually. Confirm the slice and plate separately before use.
+
 `printlab history-recover` 为 Bambuddy 已捕获的档案补图。指定设备后，工具逐页读取档案，匹配配置 ID 和明确板号，将 PNG 与关联表保存在当前工作空间。首次运行默认预演，检查报告后加 `--apply` 写入。
 
 ## 可用来源

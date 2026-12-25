@@ -132,7 +132,7 @@ def register(pid, jid, *, title=None, parts=None, note=None):
         # a previous component's immutable package visibly, without changing the
         # project revision or inventing a valid current dispatch fingerprint.
         core.validate_3mf(jd / job['artifact'], job.get('plate', 1))
-        if core.revision_files(p, job['revision']) != job['source_hashes']:
+        if not core.revision_matches(p, job['revision'], job['source_hashes']):
             raise core.WorkflowError('旧版本源文件已变化，不能登记原打印包')
         for group in ('profile_hashes', 'input_hashes'):
             for rel, expected in job.get(group, {}).items():
@@ -252,12 +252,24 @@ def quantity_checks(bindings, status, assignments, spools):
         item = grouped.setdefault(slot, {**bound, 'filament_ids': [], 'required_grams': 0.0})
         item['required_grams'] += bound['required_grams']
         item['filament_ids'].append(bound['filament_id'])
-        if any(item.get(k) != bound.get(k) for k in ('extruder', 'material', 'series', 'color', 'inventory_id', 'profile_id')):
+        if any(item.get(k) != bound.get(k) for k in ('extruder', 'material', 'series', 'color', 'inventory_id', 'profile_id', 'support_only')):
             item['binding_conflict'] = True
     seen_spools = {}
     result = []
     for slot, item in grouped.items():
         tray = trays.get(slot, {})
+        row = {k: item.get(k) for k in ('slot', 'slot_label', 'filament_ids', 'material', 'series', 'color', 'name', 'extruder')}
+        row.update(required_grams=round(item['required_grams'], 2), measured=False)
+        if (slot == 255 and item.get('extruder') == 0 and item.get('support_only') is True
+                and item.get('profile_id') == 'GFS05' and tray.get('tray_info_idx') == 'GFS05'
+                and not item.get('binding_conflict')):
+            # The right external support reel has no RFID quantity. Check the
+            # route, but never infer a weight or ask for a pre-print estimate.
+            row.update(quantity_basis='external_support_not_checked', sufficient=None,
+                       reserve_grams=None, estimated_available_grams=None, reported_remaining_percent=None,
+                       label_weight_grams=None, inventory_id=None, message='已识别右辅外挂专用支撑料 GFS05')
+            result.append(row)
+            continue
         percent = _number(tray.get('remain'))
         if percent is None or not 0 <= percent <= 100 or materials.slot_state(tray) != 'loaded':
             percent = None
@@ -271,13 +283,12 @@ def quantity_checks(bindings, status, assignments, spools):
         estimate = percent * label_weight / 100 if percent is not None and label_weight else None
         reserve = max(10.0, item['required_grams'] * .1)
         sufficient = estimate is not None and estimate >= item['required_grams'] + reserve
-        row = {k: item.get(k) for k in ('slot', 'slot_label', 'filament_ids', 'material', 'series', 'color', 'name', 'extruder')}
-        row.update(required_grams=round(item['required_grams'], 2), reserve_grams=round(reserve, 2),
+        row.update(reserve_grams=round(reserve, 2),
                    reported_remaining_percent=percent, label_weight_grams=label_weight,
                    estimated_available_grams=round(estimate, 2) if estimate is not None else None,
                    sufficient=sufficient, quantity_basis='device_percent_times_matched_spool_label' if estimate is not None else 'unknown',
                    message='按设备余量估计足够，已留余量' if sufficient else '剩料不足' if estimate is not None else '余量或当前料卷身份未知，不能确认足够',
-                   measured=False, inventory_id=sid if match else None)
+                   inventory_id=sid if match else None)
         if sid is not None and match:
             if sid in seen_spools:
                 row.update(sufficient=False, message='同一料卷被分配到多个物理槽位，需核对库存绑定')
@@ -363,6 +374,8 @@ def check(pid, jid, *, client=None, inspector=None):
                     bambuddy.validate_ready(status, job['mapping'], cleared_finished=True,
                                            printer_model=job.get('sliced_printer_model'))
                     bambuddy.validate_slice_route(jd, job, status)
+                    from . import color_binding
+                    color_binding.require_loaded(p, job, status, client)
                     bambuddy.validate_native_filaments(status, job['mapping'])
                     return True
                 probe('route', '颜色、材料与供料路线', route, '实际材料、颜色、槽位和喷嘴与切片一致', '材料、颜色或供料路线不符；换槽后须重新核对映射')
@@ -388,7 +401,9 @@ def check(pid, jid, *, client=None, inspector=None):
                         raise core.WorkflowError('库存返回格式不正确')
                     return quantity_checks(bindings, status, assignments, spools)
                 quantities = probe('inventory', '当前料卷身份', quantity, '已读取实际料卷绑定', '无法读取当前料卷绑定和卷重') or []
-                record('quantity', '耗材余量', bool(quantities) and all(q['sufficient'] for q in quantities), '各料位预计余量足够，已留10%且至少10克余量', '部分耗材不足或余量未知，请查看材料明细')
+                checked = [q for q in quantities if q['quantity_basis'] != 'external_support_not_checked']
+                record('quantity', '主料余量', bool(checked) and all(q['sufficient'] for q in checked),
+                       '主料预计足够，已预留 10% 且不少于 10 克', '部分耗材不足或余量未知，请查看材料明细')
             else:
                 record('route', '颜色、材料与供料路线', False, '', '文件或实时数据未通过，无法核验供料')
                 record('quantity', '耗材余量', False, '', '实时数据不足，无法核验余量')

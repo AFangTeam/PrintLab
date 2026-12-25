@@ -12,11 +12,18 @@ from . import bambuddy, core, shop
 def parser():
     p = argparse.ArgumentParser(prog="printlab", description="PrintLab file-based design and approved printing workflow")
     sub = p.add_subparsers(dest="command", required=True)
-    color_parser = sub.add_parser('colors', help='Read or draft project colors without changing inventory or print jobs')
+    color_parser = sub.add_parser('colors', help='Plan colors and render new model revisions without changing inventory or print jobs')
     color_commands = color_parser.add_subparsers(dest='color_command', required=True)
     color_commands.add_parser('mcp', help='Serve the design-only MCP tools on stdin/stdout')
     color_commands.add_parser('projects', help='List project IDs and revisions')
     color_commands.add_parser('get', help='Get parts, palette, proposals and the current edit token').add_argument('project')
+    parts = color_commands.add_parser('parts', help='Inspect verified solids and available materials for color versions')
+    parts.add_argument('project')
+    parts.add_argument('--revision')
+    parts.add_argument('--split', action='store_true', help='Separate disconnected solids only')
+    render = color_commands.add_parser('render', help='Render a complete model version without changing the print target')
+    render.add_argument('project')
+    render.add_argument('--json', required=True, help='Source token, name, complete part assignments and optional revision, split, names, note')
     color_check = color_commands.add_parser('check', help='Compare design colors with a saved slice without contacting the printer')
     color_check.add_argument('project')
     color_check.add_argument('job')
@@ -27,6 +34,8 @@ def parser():
     onboarding_commands = onboarding_parser.add_subparsers(dest='onboarding_command', required=True)
     onboarding_status = onboarding_commands.add_parser('status')
     onboarding_status.add_argument('--refresh', action='store_true')
+    language = onboarding_commands.add_parser('language')
+    language.add_argument('lang', choices=('zh-CN', 'en-GB', 'auto'))
     onboarding_commands.add_parser('discover')
     adopt_device = onboarding_commands.add_parser('adopt-device')
     adopt_device.add_argument('--expect-sha', required=True, help='Current device document SHA, or missing')
@@ -153,6 +162,7 @@ def parser():
     b.add_argument("project")
     b.add_argument("--revision", required=True)
     b.add_argument("--engine", choices=["cadquery", "blender"], required=True)
+    b.add_argument("--note", default="", help="What changed in this model revision")
     ep = sub.add_parser("export-project", help="Create and verify an editable Bambu Studio 3MF from the reviewed model")
     ep.add_argument("project")
     ep.add_argument("--revision")
@@ -220,6 +230,7 @@ def parser():
     route.add_argument('--keep-cloud', action='store_true', help='User explicitly wants to preserve cloud functions')
     sub.add_parser("doctor")
     r = sub.add_parser("review")
+    r.add_argument("--job", help="Exact current job for physical review")
     r.add_argument("project")
     r.add_argument("--outcome", required=True, choices=["passed", "failed", "needs_changes"])
     r.add_argument("--note", required=True)
@@ -241,10 +252,13 @@ def parser():
     retry.add_argument("job")
     retry.add_argument("--note", required=True)
     retry.add_argument("--mapping-json")
-    cancel = sub.add_parser('register-cancel', help='Link an existing successful MCP stop receipt to its exact terminal task; never sends a command')
+    cancel = sub.add_parser('register-cancel', help='Register a verified stop receipt or manual cancellation without sending commands')
     cancel.add_argument('project')
     cancel.add_argument('job')
-    cancel.add_argument('--receipt', required=True, help='Project-relative JSON receipt from the actual complete MCP cancel call')
+    evidence = cancel.add_mutually_exclusive_group(required=True)
+    evidence.add_argument('--manual-cancel-observation', metavar='Evidence/FILE.json')
+    cancel.add_argument('--confirm-manual-cancel', action='store_true')
+    evidence.add_argument('--receipt', help='Project-relative JSON receipt from the actual complete MCP cancel call')
     publication = sub.add_parser('publish', help='Local MakerWorld preflight and review packet; never uploads')
     publishing = publication.add_subparsers(dest='publish_command', required=True)
     release_init = publishing.add_parser('init', help='Create a public-upload review record without overwriting existing work')
@@ -292,6 +306,13 @@ def main(argv=None):
                 return color_mcp.serve()
             if a.color_command == 'projects':
                 result = color_mcp.call('colors_projects', {})
+            elif a.color_command == 'parts':
+                result = color_mcp.call('colors_parts', dict(project_id=a.project, revision=a.revision, split=a.split))
+            elif a.color_command == 'render':
+                args = json.loads(a.json)
+                if not isinstance(args, dict) or 'project_id' in args:
+                    raise core.WorkflowError('Use a JSON design object and the positional project ID.')
+                result = color_mcp.call('colors_render', dict(project_id=a.project, **args))
             elif a.color_command == 'check':
                 result = color_mcp.call('colors_check', {'project_id': a.project, 'job_id': a.job})
             elif a.color_command == 'get':
@@ -332,6 +353,8 @@ def main(argv=None):
             from . import onboarding
             if a.onboarding_command == 'status':
                 result = onboarding.view(bambuddy.device(), bambuddy.inventory()) if a.refresh else onboarding.view()
+            elif a.onboarding_command == 'language':
+                result = {'default_language': onboarding.set_ui_language(a.lang)}
             elif a.onboarding_command == 'discover':
                 result = onboarding.discover()
             elif a.onboarding_command == 'adopt-device':
@@ -383,7 +406,7 @@ def main(argv=None):
         elif a.command == "context":
             result = core.context(a.project)
         elif a.command == "build":
-            result = core.build(a.project, a.revision, a.engine)
+            result = core.build(a.project, a.revision, a.engine, note=a.note)
         elif a.command == "export-project":
             from . import project3mf
             result = project3mf.export(a.project, a.revision, a.machine, a.process, a.filament, a.bed_type)
@@ -398,7 +421,18 @@ def main(argv=None):
                 with core.project_write_lock(p):
                     ingest.ensure_preview(p, revision)
             result = core.summary(p)
-            result["studio_url"] = core.config().get("studio_url", "http://127.0.0.1:8018") + "/?project=" + a.project
+            base = core.config().get("studio_url", "http://127.0.0.1:8018").rstrip("/")
+            if a.revision:
+                from . import timeline
+                jobs = timeline.jobs(p)
+                row = next((r for r in timeline.timeline(p, result, jobs) if r['revision'] == a.revision), None)
+                if row is None:
+                    raise core.WorkflowError("Unknown project revision")
+                result = dict(row, id=result['id'], name=result['name'], current_revision=result.get('current_revision'),
+                              prints=[job for job in jobs if job['id'] in row['job_ids']],
+                              studio_url=f"{base}/#/projects/{result['id']}/{a.revision}")
+            else:
+                result["studio_url"] = base + "/?project=" + result["id"]
         elif a.command == "slice":
             mapping = json.loads(a.mapping_json)
             if not isinstance(mapping, dict):
@@ -458,7 +492,7 @@ def main(argv=None):
         elif a.command == "materials":
             result = bambuddy.inventory()
         elif a.command == "review":
-            result = core.review(a.project, a.note, a.outcome)
+            result = core.review(a.project, a.note, a.outcome, a.job)
         elif a.command == "handoff":
             result = core.handoff(a.project, a.note)
         elif a.command == "confirmation":
@@ -471,7 +505,12 @@ def main(argv=None):
             result = core.retry_job(a.project, a.job, a.note, mapping=json.loads(a.mapping_json) if a.mapping_json else None)
         elif a.command == 'register-cancel':
             from . import cancelled_transition
-            result = cancelled_transition.register(a.project,a.job,a.receipt)
+            if a.manual_cancel_observation:
+                record = cancelled_transition.manual_cancel_observation(
+                    a.project, a.job, a.manual_cancel_observation, user_confirmed=a.confirm_manual_cancel)
+                result = {k: record[k] for k in ('kind', 'old_job_id', 'previous_task', 'recorded_at')}
+            else:
+                result = cancelled_transition.register(a.project,a.job,a.receipt)
         elif a.command == 'publish':
             from . import publication
             if a.publish_command == 'init':

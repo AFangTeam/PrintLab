@@ -12,7 +12,7 @@ Reading the repository in a browser does not give an agent local installation ca
 
 ## Where to interact
 
-The UI currently uses Chinese labels. The exact labels below help you locate controls; the explanations are in English.
+Start in [Printer](MONITOR.md). Choose Models for print history by object, Projects for design files, Favorites for saved items or Materials for inventory. The top bar and Settings both offer English and Simplified Chinese.
 
 | Goal | Entry point | Result |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ The UI currently uses Chinese labels. The exact labels below help you locate con
 | View projects, models, materials, history and handoffs | PrintLab web workbench | Displays data from the current workspace |
 | Create a project | “新想法” (New idea) → “创建项目” (Create project) | Opens the new project with its ID and brief |
 | Compare colors | Project → “设计配色” (Design colors) | Click a part, choose a swatch and compare [agent proposals](DESIGN_COLORS.md) |
-| Start a specific prepared print | Task checks and start control under “待打印” (Prepared prints) | Uses current device state, clear-plate confirmation and task-specific authorization |
+| Start a specific prepared print | Projects → printable plates → open the verification drawer | Uses current device state, clear-plate confirmation and task-specific authorization |
 
 If you would like to discuss the idea first, choose “复制需求到对话” to copy a prompt without creating a project. If you already created it, give the agent the existing ID. If the browser loses the response after saving, use the retry button in the same tab so the same request can be recognized.
 
@@ -32,7 +32,7 @@ Create a chat in the same workspace, for example “Task group · Desk headphone
 
 > I want a desk headphone hook. Create a PrintLab project and record its purpose plus the desk thickness, available space and headphone weight that I need to measure. Establish requirements first; wait for my measurements before shape concepts. Record Sarah's material/accessory checks and Mike's tool checks in the project assignments. Give me the project ID and gallery entry point.
 
-The agent uses `printlab new` to create a folder and an ID such as `P001`, then records requirements and assignments. Refresh the page and open it under “项目图册” (Project gallery) to see requirements, files and handoffs. A new project shows “预览待生成” (Preview not yet generated) until real geometry is exported.
+The agent uses `printlab new` to create a folder and an ID such as `P001`, then records requirements and assignments. Refresh the page and open it under Projects to see requirements, files and handoffs. A new project shows “预览待生成” (Preview not yet generated) until real geometry is exported.
 
 One task-group chat can cover every stage of one object. When collaboration is needed, give Sarah or Mike the same project ID and a specific question. Save actual chat entry points in `Context/team.md` and project tasks in `Review/team.md`.
 

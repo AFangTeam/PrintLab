@@ -1,5 +1,11 @@
 # Updates, backups and rollback
 
+## v0.7.0 → v1.0.0 and back
+
+Back up first as described below. Keep the old checkout, then install v1.0.0 and reopen Printer and Projects. Check a known revision and an existing favorite. New stars and tags live in `Library/References/stars.json` and `Library/References/tags.json`. These features need no migration of `project.json` or `favorites.json`.
+
+To roll back, stop the workbench, preserve both sidecars and return to v0.7.0 with its own dependencies. It ignores the new files. Keep them alongside the same project IDs when upgrading again to recover stars and tags. Back up subsequent project edits separately before restoring an older snapshot. Reconcile outstanding jobs before any new submission.
+
 Before upgrading, record the release tag and local tool versions, finish file edits and stop the workbench. Preserve records for printing tasks or unknown receipts and read the actual device state first.
 
 ## Save your data

@@ -1,11 +1,5 @@
-# PrintLab 网页工作台
+# PrintLab workbench 1.0.0
 
-React + Vite，读取本机 FastAPI 数据。生产启动使用仓库根目录 `scripts/start.sh`。
+Run the repository setup first. Use `npm ci`, `npm run build` and `npm run dev` in this directory for development. Vite proxies `/api` to the local FastAPI server on port 8018. Use the repository start script for normal use.
 
-```bash
-npm ci
-npm run build
-npm run dev
-```
-
-开发服务器将 `/api` 转发到本机 8018。工作台可直接新建项目，也可以复制需求到对话。设计配色页面与 Agent 共用项目记录。待打印页面单独提供绑定具体任务的确认流程。
+Printer opens the live monitor. Models shows printed objects and revisions. Projects contains design colours and the prepared plate drawer. Use the top bar or Settings to switch languages.

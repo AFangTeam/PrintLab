@@ -5,7 +5,7 @@ import WebKit
 final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var web: WKWebView!
-    private let home = URL(string: "http://127.0.0.1:8018/#/overview")!
+    private let home = URL(string: "http://127.0.0.1:8018/#/printer")!
     private var readinessGeneration = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -47,7 +47,7 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
         }
         let viewItem=NSMenuItem();bar.addItem(viewItem)
         let view=NSMenu(title:"工作室");viewItem.submenu=view
-        for (index,pair) in [("总览","overview"),("项目图册","projects"),("购物清单","shop"),("资料与经验","library"),("设备与材料","device")].enumerated() {
+        for (index,pair) in [("打印机","printer"),("模型","models"),("项目","projects"),("收藏","favorites"),("耗材","materials")].enumerated() {
             let item=view.addItem(withTitle:pair.0,action:#selector(goToSection(_:)),keyEquivalent:String(index+1))
             item.representedObject=pair.1;item.target=self
         }
@@ -64,7 +64,7 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
 
     @objc private func about() {
-        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"PrintLab",.applicationVersion:"1.0",.credits:NSAttributedString(string:"PrintLab by AFangTeam\n本机项目 · 模型共创 · 打印管理")])
+        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"PrintLab",.applicationVersion:String(describing: "1.0.0" as StaticString),.credits:NSAttributedString(string:"Copyright (c) 2026 AFangTeam / 阿方 (Eric)\nPolyForm Noncommercial License 1.0.0\nhttps://github.com/AFangTeam/PrintLab")])
     }
     @objc private func goToSection(_ item:NSMenuItem) {
         guard let section=item.representedObject as? String else{return}

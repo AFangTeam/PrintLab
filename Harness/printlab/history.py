@@ -83,6 +83,31 @@ def archive_photo(client, archive):
         return None
 
 
+def archive_thumbnail(client, archive):
+    """Use the declared path only as a cache key, never as a download URL."""
+    aid, source = archive.get('id'), archive.get('thumbnail_path')
+    if type(aid) is not int or aid <= 0 or not isinstance(source, str) or not source.strip():
+        return None
+
+    from PIL import Image
+    from .preview_recovery import atomic_image, png_digest
+
+    try:
+        tag = hashlib.sha256(source.encode()).hexdigest()[:12]
+        rel = f'Library/References/PrintHistory/ArchiveThumbnails/{aid}-{tag}.png'
+        path = core.safe_path(core.ROOT, rel, require_file=False)
+        if not path.is_file():
+            response = client.http.get(f'archives/{aid}/thumbnail')
+            if response.status_code != 200:
+                return None
+            data = response.content
+            png_digest(data)
+            atomic_image(path, data)
+        return {'url': '/api/documents/' + rel, 'kind': 'archive_thumbnail'}
+    except (httpx.HTTPError, OSError, ValueError, SyntaxError, Image.DecompressionBombError, core.WorkflowError):
+        return None
+
+
 def local_jobs():
     rows = []
     for path in sorted((core.ROOT / 'Project').glob('*/Print/*/job.json')):
@@ -115,6 +140,20 @@ def model_preview(archive, jobs):
     job = matches[0]
     try:
         from PIL import Image
+        if not job.get('artifact'):
+            rev = job.get('revision')
+            if not isinstance(rev, str) or not re.fullmatch(r'v\d+', rev):
+                return None
+            proj = core.project_path(job['project_id'])
+            cover = core.safe_path(proj, f'Preview/{rev}/cover.png')
+            if cover.stat().st_size > 8 * 1024 * 1024:
+                return None
+            with Image.open(cover) as img:
+                if img.format != 'PNG' or img.width * img.height > 20_000_000:
+                    return None
+                img.verify()
+            return {'url': core.file_url(job['project_id'], f'Preview/{rev}/cover.png'),
+                    'job_id': job['id'], 'revision': rev, 'kind': 'reference_model'}
         jd = core.job_path(job['project_id'], job['id'])
         source = core.safe_path(jd, job['artifact'])
         plate = int(job.get('plate') or 1)
@@ -228,8 +267,13 @@ def detach_project(project_id):
     core.write_json(cache_path, cached)
 
 
-def view(force=False, client_factory=None):
+def view(force=False, client_factory=None, *, read_only=False):
     cache_path = core.ROOT / 'Runtime/history/latest.json'
+    # The background observer publishes snapshots via atomic replacement.
+    if read_only:
+        cached = core.read_json(cache_path, {})
+        pid = core.config().get('printer_id')
+        return cached if type(pid) is int and cached.get('printer_id') == pid else {'items': []}
     with core.lock('print-history'):
         cached = core.read_json(cache_path, {})
         pid = core.config().get('printer_id')
@@ -256,7 +300,8 @@ def view(force=False, client_factory=None):
                 archive['_printlab_model_preview'] = model_preview(archive, jobs)
                 if not archive['_printlab_model_preview']:
                     from .preview_recovery import saved_preview
-                    archive['_printlab_model_preview'] = saved_preview(recovered, archive)
+                    archive['_printlab_model_preview'] = (saved_preview(recovered, archive)
+                                                          or archive_thumbnail(client, archive))
             items = combine(archives, runs, jobs)
             # A stale unfinished archive must not look like a live running print.
             active = [r for r in items if r['status'] in {'printing', 'running', 'paused'}]

@@ -57,6 +57,9 @@ def prepare(pid, jid):
         if (old_dir/'dispatch.json').exists() or old.get('state') not in {'approved','awaiting_approval'}:
             raise core.WorkflowError('Only an undispatched prepared task can be copied for Studio')
         core.job_fingerprint(p, old_dir, old)
+        manifest = core.read_json(p/'Exports'/old['revision']/'build.json', {})
+        if manifest.get('color_design'):
+            raise core.WorkflowError('此转换会移除逐件映射，不能用于配色版。请保留已核验的完整切片。')
         if old.get('mapping',{}).get('transport') not in {'bambu_native','bambu_studio'}:
             raise core.WorkflowError('Unsupported source route')
         new_id = 'J'+dt.datetime.now().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:6]
@@ -70,21 +73,21 @@ def prepare(pid, jid):
         artifact = new_id+'.gcode.3mf'
         proof = sliced_only(old_dir/old['artifact'], jd/artifact)
         job = copy.deepcopy(old)
-        for key in ('reconciliation','execution_evidence','last_reconciled_at','execution_phase','printer_progress'):
+        for key in ('preparation','reconciliation','execution_evidence','last_reconciled_at','execution_phase','printer_progress'):
             job.pop(key,None)
         job.update(id=new_id, state='awaiting_approval', created_at=core.now(), updated_at=core.now(),
                    artifact=artifact, artifact_sha256=core.digest(jd/artifact))
         job['mapping']['transport']='bambu_studio'
         job['official_copy_of']={'job_id':jid,'artifact_sha256':old['artifact_sha256']}
+        project=core.read_json(p/'project.json')
+        project.update(current_job_id=new_id,status='awaiting_approval',updated_at=core.now())
+        core._fingerprint_for_project(p,jd,job,project)
         core.write_json(jd/'job.json',job)
-        core.job_fingerprint(p,jd,job)
         core.write_json(jd/'same-toolpath-proof.json', {**proof,'source_job_id':jid,
             'source_sha256':old['artifact_sha256'],'output_sha256':job['artifact_sha256']})
         # A second approved source must not later dispatch the same physical part.
         old.update(state='superseded',superseded_by=new_id,updated_at=core.now())
         core.write_json(old_dir/'job.json',old)
-        project=core.read_json(p/'project.json')
-        project.update(current_job_id=new_id,status='awaiting_approval',updated_at=core.now())
         core.write_json(p/'project.json',project)
         return job
 

@@ -4,6 +4,29 @@ English · [简体中文](README.zh-CN.md)
 
 Turn an idea into something you can hold.
 
+![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
+
+## What's new in v1.0
+
+- **Five views and one settings drawer.** The obsidian dark and frost light themes share a 96 px rail. Printer, Models, Projects, Favorites and Materials replace overlapping galleries. Open Settings below them or press **+** to start an idea.
+- **A live 3D printer homepage.** A rotating emerald dial, bright sweep, illuminated layer ring and glowing nozzle show the job in progress. Local lighting follows the tool. When position and slice paths are missing, a labelled simulated sweep keeps the view moving. Check AMS levels and switch to Print History on the same page.
+- **Models and Projects.** Browse printed models by month, jump to the parent project and revision, or adopt an external print in one click. Projects keep the brief, design timeline, files and slices together.
+- **Tags from you and your agent.** Combine filters, add free-form tags and confirm or mute suggestions. Models inherit project tags. The workbench can suggest `#Multicolor` automatically.
+- **Favorites and printing.** Collect projects, revisions, prints and external ideas in one place. Open a prepared plate from its project to check the device and materials and confirm the plate is clear. Stars and tags use separate files in `Library/References`. Adding them leaves legacy `project.json` and `favorites.json` intact. See [upgrade and rollback](docs/UPGRADING.md).
+- **Instant English and Chinese.** Switch with **EN / 中** in the top bar or Settings. The built-in dictionary needs no translation service. Your agent can set a workspace default during onboarding.
+- **Design Colours.** Select a part on the 3D model, compare proposals and pick a swatch directly from the loaded AMS slots, with remaining filament shown where available.
+- **Recovery and desktop controls.** Reuse Bambuddy archive thumbnails without rendering again. If the configured local port fails, check the alternate loopback port without credentials. The macOS app opens Printer and supports ⌘1–5. **Settings → About** shows the version, PolyForm Noncommercial 1.0.0, notices and third-party credits.
+
+The screenshots show the running workbench with synthetic models and printer readings.
+
+![Printed models with project links and tags](docs/images/printlab-v1-models-tags-en.png)
+
+![Design Colours with loaded AMS swatches](docs/images/printlab-v1-colors-ams-en.png)
+
+### Community thanks
+
+Thank you to [@Ali-Shaikh](https://github.com/Ali-Shaikh) ([PR #16](https://github.com/AFangTeam/PrintLab/pull/16)), [@ScaredBow](https://github.com/ScaredBow) ([PR #15](https://github.com/AFangTeam/PrintLab/pull/15)), [@netflash](https://github.com/netflash) ([PR #17](https://github.com/AFangTeam/PrintLab/pull/17)), [@DanceWithFeathers](https://github.com/DanceWithFeathers) ([Issue #14](https://github.com/AFangTeam/PrintLab/issues/14)), and [@Chriswaz](https://github.com/Chriswaz) ([Issue #7](https://github.com/AFangTeam/PrintLab/issues/7)) for the pull requests and issue reports.
+
 PrintLab is the 3D-printing workbench and collaboration workflow AFang (Eric) uses in his E41 video. It is designed for **Mac / Windows + Codex + Bambu Lab printers**. Describe what you want to make, then work with Codex on the design, CAD, slicing comparisons, materials, print records, and physical feedback in one workspace.
 
 ## Watch PrintLab in use
@@ -20,7 +43,7 @@ By AFang EricFang. Video language: Chinese. For current dispatch capabilities, u
 
 ## Get started
 
-On first launch, open **项目图册** (Projects). The gallery is empty and the printer is unconfigured until you add your own.
+Start in **Printer** and open **Projects** from the rail. The gallery is empty and the printer is unconfigured until you add your own.
 
 Give the repository URL and this prompt to Codex or another agent with local terminal and filesystem access.
 
@@ -28,6 +51,8 @@ Give the repository URL and this prompt to Codex or another agent with local ter
 
 <details>
 <summary>Agent setup and verification</summary>
+
+During setup, run `printlab onboarding language en-GB` or `printlab onboarding language zh-CN` to match the owner's language. Use `printlab onboarding language auto` when unsure. An explicit browser choice takes priority.
 
 Read AGENTS.md and [the agent guide](docs/AGENT_START.md). Use one persistent workspace, start and verify the workbench, and set up Sarah and Mike with shared records. Follow [onboarding](docs/ONBOARDING.md) for host limitations, explicit permissions and real role readback. Report the workspace, URL, roles, checks and remaining steps. Setup never authorizes a print.
 
@@ -67,11 +92,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start.ps1
 
 The Windows guide covers tool paths, verification, and official Studio handoff. [Windows guide](docs/WINDOWS.md)
 
-**Language coverage:** The workbench UI is currently in Chinese. The default README, installation and core agent collaboration guides are in English; some detailed references and project templates remain in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
+**Language coverage:** The workbench supports English and Simplified Chinese. The default README, installation and core agent collaboration guides are in English; some detailed references and project templates remain in Chinese. Your agent can explain them in your preferred language. [Language policy](docs/LANGUAGE.md)
 
-## Design colors in v0.7.0
+## Design colors
 
-Choose **新想法 → 创建项目** to create a project in the workbench, or open an existing project. In **设计配色**, select a part on the 3D model and pick a swatch. Compare proposals, save a favorite and confirm your choice. Try the twelve reference colors if you haven't connected an inventory yet.
+Choose **+ → Create project** to create a project in the workbench, or open an existing project. In **Design Colours**, select a part on the 3D model and pick a swatch (or choose directly from **Loaded in AMS**). Compare proposals, save a favorite and confirm your choice. Try the twelve reference colors if you haven't connected an inventory yet.
 
 Your agent can [plan parts and suggest colors over MCP or the CLI](docs/DESIGN_COLORS.md) even before CAD. Later edits leave the confirmed design available. A single mesh can be recolored as a whole. Color decisions do not edit existing 3MF files or authorize printing. [Upgrade an existing workspace](docs/UPGRADING.md#design-colors-in-v070)
 
@@ -85,7 +110,7 @@ PrintLab provides context through files and commands. Available models and tools
 
 ## The workbench
 
-- Project gallery, 3D model previews, and design revisions. Open a project and choose **删除项目** to delete its local folder, prepared entries, and shopping requirements. The workbench shows the project name and ID before asking for permanent deletion.
+- Project gallery, 3D model previews, and design revisions. Open a project and choose **Delete project** to delete its local folder, prepared entries, and shopping requirements. The workbench shows the project name and ID before asking for permanent deletion.
 - Device status, filament inventory, and captured print history from Bambuddy.
 - Reference collections, personal preferences, and image-selection records.
 - Shared parts lists, stock, and purchasing records.

@@ -7,3 +7,13 @@ test('native and queue shelves do not initialize desktop permissions',()=>{
 test('mixed shelf keeps Studio setup only for explicit Studio jobs',()=>{
  assert.equal(needsStudioSenderSetup([{transport:'bambu_native'},{transport:'bambu_studio'}]),true);
 });
+
+import {isExternalSupport} from '../studio/src/preparedRouting.js';
+test('only identified right-hand support hides the external quantity prompt',()=>{
+ const right={slot:255,extruder:0,quantity_basis:'external_support_not_checked'};
+ assert.equal(isExternalSupport(right),true);
+ assert.equal(isExternalSupport({...right,quantity_basis:'external_support_spool_no_rfid_visual_confirm_required'}),true);
+ for (const change of [{slot:5},{slot:254},{extruder:1},{quantity_basis:'unknown'}]){
+  assert.equal(isExternalSupport({...right,...change}),false);
+ }
+});

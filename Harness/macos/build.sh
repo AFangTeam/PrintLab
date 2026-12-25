@@ -1,12 +1,23 @@
 #!/bin/zsh
 set -euo pipefail
+
+# Swift 6.4 can trap before parsing arguments if TMPDIR contains non-ASCII
+# characters. Only the compiler needs macOS's default temporary directory.
+printlab_compile_swift() {
+  if [[ -n "${TMPDIR:-}" ]] && LC_ALL=C /usr/bin/grep -q '[^ -~]' <<< "$TMPDIR"; then
+    /usr/bin/env -u TMPDIR /usr/bin/swiftc "$@"
+  else
+    /usr/bin/swiftc "$@"
+  fi
+}
+
 PRINTLAB_MAC_SOURCE=${0:A:h}
 PRINTLAB_MAC_ROOT=${PRINTLAB_MAC_SOURCE:h:h}
 PRINTLAB_MAC_BUILD="$PRINTLAB_MAC_ROOT/Runtime/macos-build"
 PRINTLAB_MAC_APP="$PRINTLAB_MAC_BUILD/PrintLab.app"
 PRINTLAB_MAC_ARCH=$(/usr/bin/uname -m)
 mkdir -p "$PRINTLAB_MAC_BUILD/cache" "$PRINTLAB_MAC_SOURCE/Assets/PrintLab.iconset"
-/usr/bin/swiftc "$PRINTLAB_MAC_SOURCE/DrawIcon.swift" -o "$PRINTLAB_MAC_BUILD/DrawIcon" -module-cache-path "$PRINTLAB_MAC_BUILD/cache" -framework AppKit
+printlab_compile_swift "$PRINTLAB_MAC_SOURCE/DrawIcon.swift" -o "$PRINTLAB_MAC_BUILD/DrawIcon" -module-cache-path "$PRINTLAB_MAC_BUILD/cache" -framework AppKit
 "$PRINTLAB_MAC_BUILD/DrawIcon" "$PRINTLAB_MAC_SOURCE/Assets/PrintLab-1024.png"
 /usr/bin/sips -z 1024 1024 "$PRINTLAB_MAC_SOURCE/Assets/PrintLab-1024.png" >/dev/null
 for PRINTLAB_ICON_SIZE in 16 32 128 256 512; do
@@ -16,7 +27,7 @@ for PRINTLAB_ICON_SIZE in 16 32 128 256 512; do
 done
 /usr/bin/iconutil -c icns "$PRINTLAB_MAC_SOURCE/Assets/PrintLab.iconset" -o "$PRINTLAB_MAC_SOURCE/Assets/PrintLab.icns"
 mkdir -p "$PRINTLAB_MAC_APP/Contents/MacOS" "$PRINTLAB_MAC_APP/Contents/Resources"
-/usr/bin/swiftc "$PRINTLAB_MAC_SOURCE/PrintLab.swift" -o "$PRINTLAB_MAC_APP/Contents/MacOS/PrintLab" -module-cache-path "$PRINTLAB_MAC_BUILD/cache" -framework AppKit -framework WebKit -target "${PRINTLAB_MAC_ARCH}-apple-macosx14.0" -O
+printlab_compile_swift "$PRINTLAB_MAC_SOURCE/PrintLab.swift" -o "$PRINTLAB_MAC_APP/Contents/MacOS/PrintLab" -module-cache-path "$PRINTLAB_MAC_BUILD/cache" -framework AppKit -framework WebKit -target "${PRINTLAB_MAC_ARCH}-apple-macosx14.0" -O
 cp "$PRINTLAB_MAC_SOURCE/Info.plist" "$PRINTLAB_MAC_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Add :PrintLabWorkspace string $PRINTLAB_MAC_ROOT" "$PRINTLAB_MAC_APP/Contents/Info.plist"
 cp "$PRINTLAB_MAC_SOURCE/Assets/PrintLab.icns" "$PRINTLAB_MAC_APP/Contents/Resources/PrintLab.icns"

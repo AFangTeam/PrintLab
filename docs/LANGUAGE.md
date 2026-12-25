@@ -1,5 +1,7 @@
 # Language policy and coverage
 
+Switch between English and Simplified Chinese from the top bar or Settings. The browser’s saved choice overrides the workspace default. In auto mode Chinese browser locales use Simplified Chinese and other locales use English. During setup, run `printlab onboarding language en-GB` or `printlab onboarding language zh-CN` to match the owner's language. Use `printlab onboarding language auto` when unsure. An explicit browser choice takes priority.
+
 English is the primary language for PrintLab's public documentation and maintained agent instructions. The default `README.md`, repository description and new release notes are in English. [简体中文](../README.zh-CN.md) remains available as a secondary introduction. When both video platforms are available, YouTube is the primary link and Bilibili is the alternative; the current walkthrough has Chinese audio.
 
 ## What is in English
@@ -10,7 +12,7 @@ There is no project-specific comparison showing that translating instructions al
 
 ## What remains in Chinese
 
-The workbench UI, some generated messages and role prompts, detailed device/integration guides, historical verification records and project templates are not fully translated. Agents can read these references and explain them in the user's language. This release does not claim a fully English or localized application.
+Some generated messages and role prompts, detailed device/integration guides, historical verification records and project templates are not fully translated. Agents can read these references and explain them in the user's language. This release does not claim a fully English or localized application.
 
 Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures represent the actual supported Chinese UI. Translating those literals would change device-control behavior. User projects, preferences, quotations, filenames and historical records also retain their original language. Unicode test cases continue to test non-English text and paths.
 
@@ -18,5 +20,5 @@ Chinese Bambu Studio button names, accessibility/OCR match strings and fixtures 
 
 - Write new or materially revised canonical technical documentation, identifiers and explanatory code comments in English. Keep the English and Chinese README aligned on capabilities, installation and limits.
 - Translate detailed maintained references as they are revised, preserving commands, paths, schema keys, units, permissions and verification boundaries. Keep old public links working.
-- Treat workbench localization as a separate feature: introduce localized resources, preserve stable machine-readable values, provide a language choice and verify the actual screens and workflows. Do not globally replace Chinese strings.
+- Keep translations in `Harness/studio/src/ui.en-GB.json` and verify both languages with the browser test. Do not globally replace Chinese strings.
 - Never rewrite a user's existing workspace or historical evidence merely to change its language.

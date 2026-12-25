@@ -65,7 +65,7 @@ def test_protocol_and_scope(workspace):
     assert messages[2]['result']['protocolVersion'] == '2025-11-25'
     tools = messages[3]['result']['tools']
     assert {x['name'] for x in tools} == {'colors_projects', 'colors_get', 'colors_define',
-                                          'colors_paint', 'colors_propose', 'colors_check'}
+                                          'colors_paint', 'colors_propose', 'colors_check', 'colors_parts', 'colors_render'}
     assert all(x['inputSchema']['additionalProperties'] is False for x in tools)
     assert messages[5]['error']['code'] == -32602
     assert all(m['result']['isError'] for m in messages[6:9])

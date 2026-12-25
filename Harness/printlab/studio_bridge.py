@@ -69,6 +69,14 @@ def _build_manifest_path():
     return core.ROOT / 'Runtime/macos-build/studio-bridge-build.json'
 
 
+def _swift_build_env():
+    """Avoid a Swift 6.4 driver trap on non-ASCII temporary paths."""
+    env = os.environ.copy()
+    if not env.get('TMPDIR', '').isascii():
+        env.pop('TMPDIR', None)
+    return env
+
+
 def build_helper():
     """Build and install a dedicated local app; never requests privacy permission."""
     if sys.platform != "darwin":
@@ -81,7 +89,8 @@ def build_helper():
         executable = built / 'Contents/MacOS/StudioBridge'
         executable.parent.mkdir(parents=True)
         resources = built / 'Contents/Resources'; resources.mkdir()
-        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(executable)], check=True, capture_output=True, timeout=90)
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(executable)], check=True,
+                       capture_output=True, timeout=90, env=_swift_build_env())
         info={'CFBundleIdentifier':HELPER_BUNDLE_ID,'CFBundleName':HELPER_APP_NAME,'CFBundleDisplayName':HELPER_APP_NAME,
               'CFBundleExecutable':'StudioBridge','CFBundlePackageType':'APPL','CFBundleShortVersionString':'1.0',
               'CFBundleVersion':'1','LSMinimumSystemVersion':'14.0','LSUIElement':True,'NSHighResolutionCapable':True,
@@ -174,6 +183,21 @@ def window_status():
     return _run('probe', timeout=10)
 
 
+def _different_studio(record):
+    """The macOS helper is tied to one installation, unlike the offline slicer."""
+    return ('slicer_path' in record
+            and record['slicer_path'] != str(Path(BUNDLE) / 'Contents/MacOS/BambuStudio'))
+
+
+JOB_STUDIO_MISMATCH = '任务记录的 Studio 与自动发送使用的安装路径不一致，需要重新核验。'
+STUDIO_PATH_MISMATCH = '所选 Studio 与发送助手验证的安装路径不一致。可继续离线切片，或在对应版本的 Studio 中人工核验。'
+
+
+def _check_studio_path():
+    if _different_studio(core.config()):
+        raise core.WorkflowError(STUDIO_PATH_MISMATCH)
+
+
 def open_preview_panel(studio_pid, title):
     """Open the preparation dialog for an exact preview; never click Send.
 
@@ -185,6 +209,7 @@ def open_preview_panel(studio_pid, title):
     if (type(studio_pid) is not int or studio_pid <= 0 or not isinstance(title, str)
             or not title.endswith('.gcode') or '*' in title):
         raise core.WorkflowError('需要明确的 Studio 进程 ID 和完整 .gcode 预览窗口标题')
+    _check_studio_path()
     observed = window_status()
     if observed.get('studio_version') != STUDIO_VERSION:
         raise core.WorkflowError('Studio 版本变更，需重新验证界面适配器')
@@ -192,18 +217,15 @@ def open_preview_panel(studio_pid, title):
         return _run('open-panel', studio_pid, title)
 
 
-LOADING_WINDOW_TITLES = {'载入中...', 'Loading...'}
-
-
 def _launch_preview(artifact, title, before):
     """One launch, then observations only. Preserve all existing Studio instances."""
+    _check_studio_path()
     subprocess.run(['/usr/bin/open','-n','-a',BUNDLE,'--args',str(artifact)], check=True, timeout=10)
     deadline = time.monotonic()+40
     while time.monotonic()<deadline:
         observed = _run('probe')
         matches = [i for i in observed.get('instances', []) if i['pid'] not in before
-                   and any(w['title'] == title for w in i['windows'])
-                   and not any(w['title'] in LOADING_WINDOW_TITLES for w in i['windows'])]
+                   and any(w['title'] == title for w in i['windows'])]
         if len(matches) == 1:
             return matches[0]['pid']
         if len(matches) > 1:
@@ -228,9 +250,10 @@ def open_preview_file(path, expected_sha256):
     if core.digest(artifact) != expected_sha256:
         raise core.WorkflowError('Artifact changed')
     with core.lock('studio-bridge'):
+        _check_studio_path()
         observed = window_status()
-        if not observed.get('studio_version'):
-            raise core.WorkflowError('未检测到已安装的 Bambu Studio')
+        if observed.get('studio_version') != STUDIO_VERSION:
+            raise core.WorkflowError('Studio 版本变更，需重新验证界面适配器')
         if not observed.get('accessibility') or not observed.get('screen_capture'):
             raise core.WorkflowError('PrintLab发送助手需要辅助功能和屏幕读取权限')
         if not observed.get('session_on_console') or observed.get('screen_locked'):
@@ -251,7 +274,6 @@ def open_preview_file(path, expected_sha256):
         title = opened.name.removesuffix('.3mf')
         target = _launch_preview(opened, title, {i['pid'] for i in observed.get('instances', [])})
         return {'opened_preview': True, 'studio_pid': target, 'window_title': title,
-                'studio_version': observed.get('studio_version'),
                 'artifact_sha256': expected_sha256, 'sent': False,
                 'preview_file':str(opened), 'preview_sha256':opened_sha256,
                 'preservation':preservation,
@@ -277,6 +299,8 @@ def setup_permissions():
 def _job_supported(job):
     m = job.get('mapping', {})
     reasons = []
+    if _different_studio(job):
+        reasons.append(JOB_STUDIO_MISMATCH)
     if m.get('transport') != 'bambu_studio': reasons.append('需要官方 Studio 发送副本')
     if job.get('plate') != 1: reasons.append('脚本当前仅验证单盘 plate 1')
     if m.get('use_ams') is not True or len(m.get('ams_mapping', [])) != 1: reasons.append('脚本当前仅验证单主料 AMS 路线')
@@ -301,6 +325,8 @@ def diagnose(pid=None, jid=None):
     if sys.platform != 'darwin':
         blockers.append('本机 Studio 自动发送助手仅支持 macOS')
     else:
+        if _different_studio(core.config()):
+            blockers.append(STUDIO_PATH_MISMATCH)
         try:
             with (Path(BUNDLE) / 'Contents/Info.plist').open('rb') as stream:
                 version = plistlib.load(stream).get('CFBundleShortVersionString')
@@ -347,6 +373,11 @@ def capability(pid=None, jid=None):
         return {'available': False, 'setup_supported': False, 'message': message,
                 'blockers': [message], 'transport': 'bambu_studio_manual'}
     blockers = []
+    try:
+        _check_studio_path()
+    except core.WorkflowError as exc:
+        return {'available': False, 'setup_supported': False, 'message': str(exc),
+                'blockers': [str(exc)], 'transport': 'bambu_studio_manual'}
     try:
         display_name()
     except core.WorkflowError as exc:
@@ -462,6 +493,9 @@ def _dispatch_impl(pid,jid,phase):
     printer ledger lock and reserves the task before the one-shot helper runs.
     """
     jd=core.job_path(pid,jid);job=core.read_json(jd/'job.json')
+    _check_studio_path()
+    if _different_studio(job):
+        raise core.WorkflowError(JOB_STUDIO_MISMATCH)
     if (jd/'HOLD-DO-NOT-PRINT.md').exists(): raise core.WorkflowError('This prepared job is on hold')
     if (jd/'dispatch.json').exists() or (jd/'studio-send-claimed.json').exists(): raise core.WorkflowError('Existing dispatch evidence must be reconciled; never retry automatically')
     with core.lock('studio-bridge'):

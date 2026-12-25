@@ -15,29 +15,65 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
+# These roots can contain both tracked documentation and real user data.
+EXAMPLES = {'config/' + name + '.example' for name in ('profile.md', 'taste.md', 'agent-policy.json', 'team.md')}
+SHARED = EXAMPLES | {
+    'Context/cad-master-design.md', 'Context/image-to-print.md', 'Context/lessons.md',
+    'Context/official-studio-dispatch.md', 'Context/workflow.md', 'Context/x2d-final-review.md',
+    'Library/Materials/README.md', 'Library/References/README.md', 'Library/Taste/README.md',
+    'Library/Publishing/README.md', 'Library/Shopping/README.md',
+}
+REQUIRED = EXAMPLES | {
+    'Templates/Project/Review/team.md', 'scripts/requirements.lock', 'scripts/setup.py', 'scripts/npm_install.py',
+    'Harness/printlab/preview_recovery.py', 'Harness/tools/recover_studio_covers.py',
+    'docs/PREVIEW_RECOVERY.md', 'Harness/tests/test_preview_recovery.py',
+    'Harness/printlab/colors.py', 'Harness/printlab/color_api.py', 'Harness/printlab/color_check.py',
+    'Harness/printlab/color_mcp.py', 'Harness/studio/src/ColorStudio.jsx', 'Harness/studio/src/ColorModel.jsx',
+    'Harness/studio/src/IdeaModal.jsx', 'docs/DESIGN_COLORS.md',
+    'Harness/printlab/project_delete.py', 'Harness/studio/src/DeleteProject.jsx',
+    'Harness/printlab/timeline.py', 'Harness/printlab/color_geometry.py', 'Harness/printlab/color_binding.py',
+    'Harness/printlab/color_versions.py', 'Harness/printlab/revisions.py', 'Harness/studio/src/RevisionTimeline.jsx',
+    'Harness/studio/src/PrinterHome.jsx', 'Harness/studio/src/PrinterCabin.jsx', 'Harness/printlab/monitor.py',
+    'Harness/printlab/models.py', 'Harness/printlab/stars.py', 'Harness/printlab/tags.py',
+    'Harness/studio/src/i18n.js', 'Harness/studio/src/ui.en-GB.json', 'Harness/studio/src/SettingsInfo.jsx',
+    'docs/images/printlab-v1-home-en.png', 'docs/images/printlab-v1-models-tags-en.png',
+    'docs/images/printlab-v1-colors-ams-en.png',
+    'Harness/printlab/monitor_api.py', 'Harness/tests/profile_samples.py', 'docs/MONITOR.md',
+}
+
+
+def validate_source(names):
+    for name in names:
+        parts = name.lower().split('/')
+        if (not name or '\\' in name or any(p in ('', '.', '..', 'node_modules', 'vendor', 'printhistory') for p in parts)
+                or parts[0] in ('project', 'runtime')
+                or parts[0] in ('config', 'library', 'context') and name not in SHARED
+                or name in ('Harness/native-toolchain.json', 'Harness/image3d-toolchain.json')
+                or any(p == '.env' or p.startswith('.env.') for p in parts)
+                or name.lower().endswith(('.glb', '.3mf', '.stl', '.step', '.blend'))):
+            raise ValueError('Refusing to package a working lab or private data. Use the public source checkout.')
+    if REQUIRED - names:
+        raise ValueError('Missing release source files: ' + ', '.join(sorted(REQUIRED - names)))
+
+
 def main():
+    # Validate the same immutable tree we archive, before creating any ZIP.
+    commit = subprocess.check_output(['git', 'rev-parse', '--verify', 'HEAD^{commit}'], cwd=ROOT, text=True).strip()
+    files = subprocess.check_output(['git', 'ls-tree', '-rz', '--name-only', commit], cwd=ROOT)
+    validate_source(set(files.decode('utf-8').rstrip('\0').split('\0')))
     output = ROOT / 'Runtime/verification'
     output.mkdir(parents=True, exist_ok=True)
     bundle = output / 'PrintLab.zip'
-    subprocess.run(['git', 'archive', '--format=zip', '--prefix=PrintLab/', '-o', str(bundle), 'HEAD'], cwd=ROOT, check=True)
-    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    subprocess.run(['git', 'archive', '--format=zip', '--prefix=PrintLab/', '-o', str(bundle), commit], cwd=ROOT, check=True)
     env = {k:v for k,v in os.environ.items() if k not in {'PRINTLAB_ROOT','PYTHONPATH','VIRTUAL_ENV'}}
     env['PRINTLAB_SKIP_RELEASE_CHECK'] = '1'
     env['PYTHONUTF8'] = '1'
     with tempfile.TemporaryDirectory(prefix='PrintLab 发布 ZIP ') as temporary:
         target = Path(temporary) / 'PrintLab'
         with zipfile.ZipFile(bundle) as archive:
-            assert all(n.startswith('PrintLab/') and '..' not in Path(n).parts for n in archive.namelist())
-            assert not any(n.startswith(('PrintLab/Runtime/','PrintLab/Project/')) for n in archive.namelist())
-            required = {'Harness/printlab/preview_recovery.py', 'Harness/tools/recover_studio_covers.py',
-                        'docs/PREVIEW_RECOVERY.md', 'Harness/tests/test_preview_recovery.py',
-                        'Harness/printlab/colors.py', 'Harness/printlab/color_api.py', 'Harness/printlab/color_check.py',
-                        'Harness/printlab/color_mcp.py', 'Harness/studio/src/ColorStudio.jsx', 'Harness/studio/src/ColorModel.jsx',
-                        'Harness/studio/src/IdeaModal.jsx', 'docs/DESIGN_COLORS.md',
-                        'Harness/printlab/project_delete.py', 'Harness/studio/src/DeleteProject.jsx'}
-            assert required <= {name.removeprefix('PrintLab/') for name in archive.namelist()}
-            assert not any('/PrintHistory/' in name or name.lower().endswith(('.glb', '.3mf', '.stl', '.step', '.blend'))
-                           or '/node_modules/' in name or '/vendor/' in name for name in archive.namelist())
+            if any(not name.startswith('PrintLab/') or '..' in Path(name).parts for name in archive.namelist()):
+                raise ValueError('Invalid release archive paths')
+            validate_source({member.filename.removeprefix('PrintLab/') for member in archive.infolist() if not member.is_dir()})
             archive.extractall(temporary)
             if sys.platform != 'win32':
                 for info in archive.infolist():
@@ -54,7 +90,10 @@ def main():
         # Real default inspector, not an injected successful return.
         subprocess.run([str(python), '-m', 'pytest', 'Harness/tests/test_public_inspector.py', 'Harness/tests/test_preview_recovery.py',
                         'Harness/tests/test_project_delete.py', 'Harness/tests/test_color_mcp.py',
-                        'Harness/tests/test_colors.py', 'Harness/tests/test_color_check.py', '-q'],
+                        'Harness/tests/test_colors.py', 'Harness/tests/test_color_check.py',
+                        'Harness/tests/test_public_setup.py', 'Harness/tests/test_profile_resolution.py',
+                        'Harness/tests/test_slicer_guard.py', 'Harness/tests/test_monitor.py',
+                        'Harness/tests/test_timeline.py', 'Harness/tests/test_studio_v2_api.py', '-q'],
                        cwd=target, env=env, check=True, timeout=180)
         subprocess.run([str(python), 'scripts/verify_onboarding.py'], cwd=target, env=env, check=True, timeout=120)
         config = target / 'Runtime/config.json'

@@ -1,12 +1,14 @@
 # Taking over PrintLab from GitHub
 
+During setup, run `printlab onboarding language en-GB` or `printlab onboarding language zh-CN` to match the owner's language. Use `printlab onboarding language auto` when unsure. An explicit browser choice takes priority.
+
 ## Goal and available capabilities
 
 Give the user a persistent workbench, shared records, clear roles and projects that continue across sessions. First confirm that the agent can read GitHub, run a local terminal and read/write the target directory. Record browser/desktop control, image generation, CAD viewing and chat-management capabilities only if the current host actually exposes them.
 
 When the user supplies this repository and asks for installation, read the README and AGENTS first. Complete authorized setup, software checks and repairs using the steps below. For account login, credential authorization, system-permission choices, physical measurement or loading material, give concrete instructions and continue after obtaining the real result.
 
-Paths are relative to the repository root. Use one persistent local workspace. Replace example project IDs with IDs actually returned by commands. Communicate in the user's preferred language; some detailed references and the workbench UI remain Chinese, as documented in [language coverage](LANGUAGE.md).
+Paths are relative to the repository root. Use one persistent local workspace. Replace example project IDs with IDs actually returned by commands. Communicate in the user's preferred language; some detailed references remain in Chinese, as documented in [language coverage](LANGUAGE.md).
 
 ## Shared design colors
 

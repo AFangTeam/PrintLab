@@ -51,7 +51,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & './${{ matrix.interpreter }}' scripts/verify_onboarding.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node --test Harness/tests/native-inspection.test.mjs
+          node --test Harness/tests/native-inspection.test.mjs Harness/tests/workbench-language.test.mjs Harness/tests/printer-motion.test.mjs Harness/tests/material-display.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install isolated browser test dependencies
         run: |

@@ -1,7 +1,7 @@
 import json
 import zipfile
-from pathlib import Path
 import pytest
+from profile_samples import TEMPLATES, profile, startup_sample, studio_profiles
 from printlab import slicer_guard, core, bambuddy
 from test_workflow import workspace, SimulatedBambuddy
 
@@ -87,14 +87,24 @@ def test_bambu_grouped_standard_temperatures_use_one_variant_per_filament(monkey
     assert not slicer_guard.audit(gcode, settings)['ok']
 
 
-def test_original_incident_and_real_official_candidate_are_distinguished():
-    root=Path(__file__).resolve().parents[2]
-    old=root/'Project/P005-Beni闪电耳/Print/J20261025-183358-2ac5e7/job.gcode.3mf'
-    candidate=root/'Runtime/evidence/native-profile-candidate-20261025-190330/isolated-lab/Project/P005-candidate-offline/Print/J20261025-190538-de848b/job.gcode.3mf'
-    if not old.exists() or not candidate.exists():pytest.skip('Local real regression fixtures unavailable')
-    bad=slicer_guard.inspect_archive(old);good=slicer_guard.inspect_archive(candidate)
+def test_original_incident_and_real_official_candidate_are_distinguished(tmp_path, studio_profiles):
+    old = startup_sample(tmp_path / 'incident.zip', load=False)
+    candidate = startup_sample(tmp_path / 'resolved.zip')
+    bad = slicer_guard.inspect_archive(old)
     assert not bad['ok'] and any('AMS' in issue for issue in bad['issues'])
-    assert good['ok'] and good['initial_ams_loads'][-1]['line']==944
+    good = slicer_guard.assert_safe_archive(candidate)
+    assert good['ok'] and good['initial_ams_loads'][-1]['line'] == 944
+
+
+@pytest.mark.parametrize('field', list(TEMPLATES))
+def test_studio_upgrade_rejects_previously_valid_slice(tmp_path, studio_profiles, field):
+    archive = startup_sample(tmp_path / 'candidate.zip')
+    before = core.digest(archive)
+    assert slicer_guard.assert_safe_archive(archive)['ok']
+    profile(studio_profiles.parent, field, **{field: '; changed template'})
+    with pytest.raises(core.WorkflowError, match=field):
+        slicer_guard.assert_safe_archive(archive)
+    assert core.digest(archive) == before
 
 
 def test_bad_startup_cannot_be_approved_or_dispatched_even_with_fresh_metadata(workspace):
@@ -141,19 +151,17 @@ def test_vendor_new_material_temperature_follows_pending_material_not_a_index():
     assert not slicer_guard.temperature_events(list(slicer_guard.commands('M620.10 A1 P210')), [1,0])
 
 
-def test_real_studio_custom_plate_mapping_and_temperatures():
-    path=(Path(__file__).resolve().parents[2] / 'Project/P011-Apple50笔触表面改装/Review/dispatch-20261105/plate1-current.gcode.3mf')
-    if not path.exists():pytest.skip('Local Studio custom plate fixture unavailable')
+def test_real_studio_custom_plate_mapping_and_temperatures(tmp_path, studio_profiles):
+    path = startup_sample(tmp_path / 'custom.zip', custom=True)
     assert slicer_guard.assert_safe_archive(path)['ok']
 
 
-def test_plate_mapping_disagreement_is_rejected(tmp_path):
-    path=(Path(__file__).resolve().parents[2] / 'Project/P011-Apple50笔触表面改装/Review/dispatch-20261105/plate1-current.gcode.3mf')
-    if not path.exists():pytest.skip('Local Studio custom plate fixture unavailable')
-    with zipfile.ZipFile(path) as src,zipfile.ZipFile(tmp_path/'bad.3mf','w') as dst:
-        for n in src.namelist():
-            value=src.read(n)
-            if n=='Metadata/plate_1.gcode':value=value.replace(b'; filament_map = 2,1,2',b'; filament_map = 1,1,2')
-            dst.writestr(n,value)
-    with pytest.raises(core.WorkflowError,match='mappings differ'):
-        slicer_guard.assert_safe_archive(tmp_path/'bad.3mf')
+@pytest.mark.parametrize(('overrides', 'reason'), [
+    ({'header': '1,1,2'}, 'mappings differ'),
+    ({'group': '1'}, 'nozzle table differs'),
+    ({'target': 205}, 'filament 3 lacks an executable nozzle target'),
+])
+def test_plate_mapping_disagreement_is_rejected(tmp_path, studio_profiles, overrides, reason):
+    path = startup_sample(tmp_path / 'mismatch.zip', custom=True, **overrides)
+    with pytest.raises(core.WorkflowError, match=reason):
+        slicer_guard.assert_safe_archive(path)

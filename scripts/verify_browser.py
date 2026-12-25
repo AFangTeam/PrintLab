@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def verify_project_creation(page, base, workspace, output):
     """Only exercise the local disposable workspace. Drop one committed response."""
     page.goto(base + '/#/overview')
-    page.get_by_role('button', name='新想法', exact=True).click()
+    page.locator('.quick-idea').click()
     dialog = page.get_by_role('dialog', name='让一个想法开始')
     name = dialog.get_by_label('想做什么')
     expect(name).to_be_focused()
@@ -90,7 +90,7 @@ def verify_project_creation(page, base, workspace, output):
     assert page.evaluate("sessionStorage.getItem('printlab-pending-project-v1')") is None
     page.set_viewport_size(desktop)
     page.goto(base + '/#/projects')
-    page.get_by_role('button', name='新想法', exact=True).click()
+    page.locator('.quick-idea').click()
     expect(name).to_have_value('')
     name.fill('---')
     create.click()
@@ -141,7 +141,7 @@ def verify_project_deletion(page, base, workspace, project, sibling, output):
     sibling_before = sibling_metadata.read_bytes()
 
     page.goto(base + '/#/projects')
-    page.get_by_role('heading', name=project['name'], exact=True).click()
+    page.locator('.work').get_by_text(project['name'], exact=True).click()
     delete = page.get_by_role('button', name='删除项目', exact=True)
     delete.click()
     dialog = page.get_by_role('dialog')
@@ -170,8 +170,8 @@ def verify_project_deletion(page, base, workspace, project, sibling, output):
     confirm.click()
     page.wait_for_url(base + '/#/projects')
     expect(page.get_by_role('status')).to_contain_text(project['name'])
-    sibling_card = page.get_by_role('heading', name=sibling['name'], exact=True)
-    target_card = page.get_by_role('heading', name=project['name'], exact=True)
+    sibling_card = page.locator('.work').get_by_text(sibling['name'], exact=True)
+    target_card = page.locator('.work').get_by_text(project['name'], exact=True)
     expect(sibling_card).to_be_visible()
     expect(target_card).to_have_count(0)
     assert not target.exists()
@@ -189,15 +189,21 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='PrintLab browser 中文 ') as temporary:
         workspace = Path(temporary).resolve()
-        for name in ('Context', 'config', 'Templates'):
-            shutil.copytree(ROOT / name, workspace / name)
+        shutil.copytree(ROOT / 'Templates', workspace / 'Templates')
+        (workspace / 'config').mkdir()
+        for example in (ROOT / 'config').glob('*.example'):
+            shutil.copy2(example, workspace / 'config' / example.name)
+        (workspace / 'Context').mkdir()
+        for document in ('workflow.md', 'lessons.md', 'image-to-print.md'):
+            shutil.copy2(ROOT / 'Context' / document, workspace / 'Context' / document)
         for name in ('profile.md', 'taste.md', 'team.md', 'agent-policy.json'):
             target = workspace / 'Context' / name
             if not target.exists():
                 target.write_text((workspace / 'config' / (name + '.example')).read_text(encoding='utf-8'), encoding='utf-8')
         (workspace / 'Harness/studio').mkdir(parents=True)
         shutil.copytree(ROOT / 'Harness/studio/dist', workspace / 'Harness/studio/dist')
-        shutil.copy2(ROOT / 'AGENTS.md', workspace / 'AGENTS.md')
+        for doc in ('AGENTS.md', 'LICENSE.md', 'NOTICE.txt'):
+            shutil.copy2(ROOT / doc, workspace / doc)
         environment = {**os.environ, 'PRINTLAB_ROOT': str(workspace), 'PYTHONUTF8': '1',
                        'PYTHONPATH': str(ROOT / 'Harness')}
         command = [sys.executable, '-X', 'utf8', '-m', 'printlab.cli']
@@ -245,33 +251,34 @@ def main():
                 raise RuntimeError('Server startup timed out')
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
-                page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+                page = browser.new_page(locale='zh-CN', viewport={'width': 1440, 'height': 1000})
                 failures = []
                 page.on('pageerror', lambda error: failures.append(str(error)))
+                page.set_default_timeout(7000)
                 page.goto(base)
-                page.get_by_role('heading', name='把想法，做成实物。', exact=True).wait_for()
-                page.get_by_role('heading', name='我的打印图册', exact=True).scroll_into_view_if_needed()
-                page.get_by_text('配置板预览', exact=True).wait_for()
-                page.get_by_text('原模型参考', exact=True).wait_for()
-                page.get_by_text('切片模型预览', exact=True).wait_for()
-                page.wait_for_function("Array.from(document.querySelectorAll('.gallery-cover img')).filter(i => i.complete && i.naturalWidth === 8).length === 3")
-                page.screenshot(path=str(output / 'recovered-previews.png'), full_page=True, animations='disabled')
-                checked = []
-                for route, title in [('onboarding', '配置与队伍'), ('projects', '项目图册'), ('prepared', '待打印'),
-                                     ('history', '每一次打印，都在这里。'), ('favorites', '灵感收藏'),
-                                     ('shop', '购物清单'), ('library', '资料与经验'), ('device', '设备与材料')]:
-                    page.goto(base + '/#/' + route)
-                    page.get_by_role('heading', name=title, exact=True).wait_for()
-                    checked.append(route)
-                page.goto(base + '/#/onboarding')
-                page.get_by_role('heading', name='Sarah · 3D 打印顾问', exact=True).wait_for()
-                page.get_by_role('heading', name='Mike · 工作流设计师', exact=True).wait_for()
-                assert page.get_by_role('button', name='让 Agent 接着配置').count() == 1
-                page.get_by_role('button', name='Context/profile.md', exact=True).click()
-                page.get_by_role('dialog').wait_for()
-                assert '加载失败' not in page.get_by_role('dialog').inner_text()
+                expect(page.locator('.printer-home')).to_be_visible()
+                switch = page.locator('.language-toggle')
+                switch.click()
+                expect(page.locator('nav')).to_contain_text('Printer')
+                page.reload()
+                expect(page.locator('nav')).to_contain_text('Projects')
+                page.locator('.sidebar-bottom button').click()
+                page.get_by_role('button', name='About', exact=True).click()
+                page.locator('.about-stack button').filter(has_text='LICENSE.md').click()
+                expect(page.get_by_role('dialog').last).to_contain_text('PolyForm')
                 page.keyboard.press('Escape')
-                page.screenshot(path=str(output / 'onboarding-desktop.png'), full_page=True, animations='disabled')
+                page.keyboard.press('Escape')
+                switch.click()
+                page.reload()
+                expect(page.locator('nav')).to_contain_text('打印机')
+                checked = ['printer', 'about', 'license']
+                for route in ('models', 'projects', 'favorites', 'materials'):
+                    page.locator(f'nav a[href="#/{route}"]').click()
+                    expect(page.locator('main')).not_to_be_empty()
+                    if route == 'models':
+                        page.wait_for_function("Array.from(document.querySelectorAll('.model-card img')).filter(i => i.complete && i.naturalWidth === 8).length === 3")
+                        page.screenshot(path=str(output / 'recovered-previews.png'), animations='disabled')
+                    checked.append(route)
                 page.goto(base + '/#/projects/' + project['id'])
                 page.get_by_role('heading', name='Windows 中文工作流验收', exact=True).wait_for()
                 assert '验证用途与尺寸记录' in page.locator('main').inner_text()
@@ -283,17 +290,14 @@ def main():
                 assert page.get_by_role('button', name='启用发送助手', exact=True).count() == 0
                 page.screenshot(path=str(output / 'prepared-desktop.png'), full_page=True, animations='disabled')
                 page.set_viewport_size({'width': 390, 'height': 844})
-                page.goto(base + '/#/onboarding')
-                page.get_by_role('heading', name='配置与队伍', exact=True).wait_for()
-                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-                page.screenshot(path=str(output / 'onboarding-mobile.png'), full_page=True, animations='disabled')
                 page.goto(base + '/#/projects')
-                page.get_by_role('heading', name='项目图册', exact=True).wait_for()
+                expect(page.locator('.work').first).to_be_visible()
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 page.screenshot(path=str(output / 'projects-mobile.png'), full_page=True, animations='disabled')
                 assert failures == [], failures
                 browser.close()
             result = {'ok': True, 'os': platform.platform(), 'python': sys.version,
-                      'pages': checked, 'unicode_project': True, 'recovered_preview_images': 3, 'browser_errors': failures,
+                      'pages': checked, 'unicode_project': True, 'browser_errors': failures,
                       'project_create': 'copied both kinds, replayed lost response across reload, checked disk',
                       'design_colors': 'offline swatches, confirm, change, reload, restore, checked disk',
                       'project_delete': 'cancelled, blocked while busy, confirmed, verified on disk and after reload',

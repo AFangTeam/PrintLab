@@ -135,7 +135,11 @@ def project_write_lock(project):
 
 
 def public_project_file(pid, rel):
-    p = project_path(pid)
+    return _public_file(project_path(pid), rel)
+
+
+def _public_file(p, rel):
+    """Check a file under an already resolved project without repeating the project lookup."""
     first = Path(rel).parts[0] if Path(rel).parts else ""
     if first not in PUBLIC_DIRS and rel not in {"brief.md", "decisions.md", "project.json"}:
         raise WorkflowError("File is not a project artifact")
@@ -148,7 +152,7 @@ def public_project_file(pid, rel):
 
 def public_document(rel):
     first = Path(rel).parts[0] if Path(rel).parts else ""
-    if first not in {"Library", "Context"} and rel not in {"README.md", "AGENTS.md"}:
+    if first not in {"Library", "Context"} and rel not in {"README.md", "AGENTS.md", "LICENSE.md", "NOTICE.txt"}:
         raise WorkflowError("Document is not public workspace context")
     p = safe_path(ROOT, rel)
     if first in {"Library", "Context"} and not p.is_relative_to((ROOT / first).resolve()):
@@ -167,24 +171,29 @@ def artifact_url(p, revision, directory, filename):
     return file_url(read_json(p / "project.json")["id"], rel) if (p / rel).is_file() else None
 
 
-def summary(p):
-    from . import shop
+def summary(p, preferences=None):
+    from . import shop, stars
     data = read_json(p / "project.json")
     rev = data.get("current_revision")
-    build = read_json(p / "Exports" / str(rev) / "build.json", {}) if rev else {}
-    data.update(cover_url=artifact_url(p, rev, "Preview", "cover.png"),
+    from . import timeline
+    build = timeline._read(p, f'Exports/{rev}/build.json') if rev else {}
+    data.update(starred=stars.selected(preferences or stars.read(), data),
+                revision_count=len(timeline.revisions(p, ("Exports", "Preview"))),
+                cover_url=artifact_url(p, rev, "Preview", "cover.png"),
                 model_url=artifact_url(p, rev, "Exports", "model.glb"),
                 dimensions_mm=build.get("dimensions_mm"),
                 verification=build.get("checks", {}), shop=shop.project_summary(data["id"]))
     return data
 
 
-def list_projects():
+def list_projects(*, preferences=None):
+    from . import stars
+    preferences = preferences or stars.read()
     rows = []
     for path in sorted((ROOT / "Project").glob("P*-*/project.json")):
         try:
             p = project_path(read_json(path)["id"])
-            rows.append(summary(p))
+            rows.append(summary(p, preferences))
         except (ValueError, KeyError, OSError):
             continue
     return rows
@@ -199,7 +208,11 @@ def current_attempt(p, project=None, jobs=None):
     """A durable explicit pointer wins; old projects fall back to creation time."""
     p = p if isinstance(p, Path) else project_path(p)
     project = project if project is not None else read_json(p / "project.json")
-    jobs = jobs if jobs is not None else [read_json(f,{}) for f in (p / "Print").glob("*/job.json")]
+    if jobs is None:
+        from . import timeline
+        jobs = timeline.jobs(p, include_receipts=False)
+    jobs = [j for j in jobs if j.get("revision") == project.get("current_revision")
+            and j.get("project_id") == project.get("id")]
     selected = project.get("current_job_id")
     if selected:
         return next((j for j in jobs if j.get("id") == selected), None)
@@ -216,7 +229,9 @@ def is_current_attempt(p, job):
 
 def detail(pid):
     p = project_path(pid)
-    data = summary(p)
+    from . import stars
+    preferences = stars.read()
+    data = summary(p, preferences)
     data["brief"] = (p / "brief.md").read_text(encoding="utf-8") if (p / "brief.md").exists() else ""
     data["decisions"] = (p / "decisions.md").read_text(encoding="utf-8") if (p / "decisions.md").exists() else ""
     data["files"] = []
@@ -225,18 +240,20 @@ def detail(pid):
             if f.is_file() and not f.is_symlink() and not any(x.startswith(".") for x in f.relative_to(p).parts):
                 rel = f.relative_to(p).as_posix()
                 try:
-                    public_project_file(pid, rel)
+                    _public_file(p, rel)
                 except WorkflowError:
                     continue
                 data["files"].append({"name": f.name, "path": rel, "category": d,
-                                      "size": f.stat().st_size, "url": file_url(pid, rel)})
+                                      "size": f.stat().st_size, "url": file_url(data['id'], rel)})
     rev = data.get("current_revision")
-    data["build"] = read_json(p / "Exports" / str(rev) / "build.json") if rev else None
-    data["prints"] = [read_json(f) for f in sorted((p / "Print").glob("*/job.json"), reverse=True)]
+    from . import timeline
+    data["build"] = timeline._read(p, f'Exports/{rev}/build.json') if rev else None
+    data["prints"] = timeline.jobs(p)
     data["current_attempt"] = current_attempt(p, data, data["prints"])
-    if data["current_attempt"]:
-        attempt = data["current_attempt"]
-        attempt["has_dispatch_receipt"] = (p / "Print" / attempt["id"] / "dispatch.json").is_file()
+    data["timeline"] = timeline.timeline(p, data, data["prints"])
+    starred = set(preferences["revisions"])
+    for row in data["timeline"]:
+        row["starred"] = f"{data['id']}:{row['revision']}" in starred
     data["reviews"] = texts(p / "Review")
     data["sessions"] = texts(p / "Sessions")
     return data
@@ -271,48 +288,53 @@ def _project_folders(base):
 
 
 def new_project(name, kind="functional", brief="", summary_text="", *, request_id=None):
+    with lock():
+        return _new_project_locked(name, kind, brief, summary_text, request_id=request_id)
+
+
+def _new_project_locked(name, kind, brief, summary_text, *, request_id=None):
+    """Caller holds the workflow lock through allocation and any catalogue update."""
     if kind not in {"functional", "sculpture"}:
         raise WorkflowError("Invalid project kind")
     slug = re.sub(r"[^\w\-\u4e00-\u9fff]+", "-", name.strip()).strip("-_")[:64]
     if not slug:
         raise WorkflowError("Project name required")
-    with lock():
-        base = safe_path(ROOT, "Project", require_file=False)
-        base.mkdir(parents=True, exist_ok=True)
-        folders = _project_folders(base)
-        creation = None
-        if request_id:
-            # A browser may lose the response after the project reaches disk.
-            # Replay the same save without allocating a second project ID.
-            payload = json.dumps([name, kind, brief, summary_text]).encode("utf-8")
-            creation = {"id": request_id, "sha256": hashlib.sha256(payload).hexdigest()}
-            for folder in folders.values():
-                metadata = folder / "project.json"
-                if folder.is_symlink() or metadata.is_symlink() or metadata.resolve() != metadata:
-                    continue
-                project = read_json(metadata, {})
-                if not isinstance(project, dict):
-                    raise WorkflowError("Invalid project metadata. Check Projects.")
-                previous = project.get("creation_request")
-                if isinstance(previous, dict) and previous.get("id") == request_id:
-                    if previous != creation:
-                        raise WorkflowError("This request already saved a different project brief. Check Projects.")
-                    if project.get("id") != folder.name.split("-", 1)[0]:
-                        raise WorkflowError("The saved project ID differs from its folder. Check Projects.")
-                    return project
-        number = max(project_id_floor(), max(folders, default=0)) + 1
-        pid = f"P{number:03}"
-        destination = base / f"{pid}-{slug}"
-        if destination.exists() or destination.is_symlink():
-            raise WorkflowError("The new project folder already exists. Check Projects.")
-        # Publish only complete projects. A failed template copy leaves no
-        # partial record for the gallery or the next CLI invocation to read.
-        with tempfile.TemporaryDirectory(prefix=".creating-", dir=base) as stage:
-            folder = Path(stage) / "project"
-            folder.mkdir()
-            data = _initialize_project(folder, pid, name, slug, kind, brief, summary_text, creation)
-            folder.rename(destination)
-        return data
+    base = safe_path(ROOT, "Project", require_file=False)
+    base.mkdir(parents=True, exist_ok=True)
+    folders = _project_folders(base)
+    creation = None
+    if request_id:
+        # A browser may lose the response after the project reaches disk.
+        # Replay the same save without allocating a second project ID.
+        payload = json.dumps([name, kind, brief, summary_text]).encode("utf-8")
+        creation = {"id": request_id, "sha256": hashlib.sha256(payload).hexdigest()}
+        for folder in folders.values():
+            metadata = folder / "project.json"
+            if folder.is_symlink() or metadata.is_symlink() or metadata.resolve() != metadata:
+                continue
+            project = read_json(metadata, {})
+            if not isinstance(project, dict):
+                raise WorkflowError("Invalid project metadata. Check Projects.")
+            previous = project.get("creation_request")
+            if isinstance(previous, dict) and previous.get("id") == request_id:
+                if previous != creation:
+                    raise WorkflowError("This request already saved a different project brief. Check Projects.")
+                if project.get("id") != folder.name.split("-", 1)[0]:
+                    raise WorkflowError("The saved project ID differs from its folder. Check Projects.")
+                return project
+    number = max(project_id_floor(), max(folders, default=0)) + 1
+    pid = f"P{number:03}"
+    destination = base / f"{pid}-{slug}"
+    if destination.exists() or destination.is_symlink():
+        raise WorkflowError("The new project folder already exists. Check Projects.")
+    # Publish only complete projects. A failed template copy leaves no
+    # partial record for the gallery or the next CLI invocation to read.
+    with tempfile.TemporaryDirectory(prefix=".creating-", dir=base) as stage:
+        folder = Path(stage) / "project"
+        folder.mkdir()
+        data = _initialize_project(folder, pid, name, slug, kind, brief, summary_text, creation)
+        folder.rename(destination)
+    return data
 
 
 def _initialize_project(p, pid, name, slug, kind, brief, summary_text, creation):
@@ -389,6 +411,13 @@ def context(pid=None):
     result['onboarding'] = onboarding.view(inventory=result['materials'])
     from . import taste
     result["taste"] = taste.summary(pid)
+    if pid:
+        from . import timeline
+        project = read_json(p/'project.json')
+        result['timeline'] = [{key: row[key] for key in (
+            'revision', 'is_current', 'source_revision', 'geometry_revision', 'summary', 'built_at',
+            'status', 'model_url', 'cover_url', 'color_name', 'reference_only', 'job_ids', 'attempt_id')}
+            for row in timeline.timeline(p, project, timeline.jobs(p))]
     if pid and safe_path(p, 'Review/colors.json', require_file=False).is_file():
         from . import colors
         design_colors = colors.get(pid, with_palette=False)
@@ -406,13 +435,19 @@ def context(pid=None):
         from . import publication
         try:
             result['publication'] = publication.check(pid)
+            guide = ROOT / publication.OPS_GUIDE
+            if (result["publication"]["status"] != "not_requested"
+                    and guide.is_file() and not guide.is_symlink()):
+                result["loaded"].append(publication.OPS_GUIDE)
+                result["documents"].append({"path": publication.OPS_GUIDE, "sha256": digest(guide),
+                                            "text": guide.read_text(encoding="utf-8")[:24000]})
         except (WorkflowError, OSError, ValueError) as exc:
             result['publication'] = {'status': 'awaiting_evidence', 'error': str(exc),
                                      'upload_authorized': False, 'uploaded': False}
     return result
 
 
-def build(pid, revision, engine):
+def build(pid, revision, engine, note=''):
     p = project_path(pid)
     if not re.fullmatch(r"v\d{3,}", revision):
         raise WorkflowError("Revision must be v001-style")
@@ -431,6 +466,8 @@ def build(pid, revision, engine):
     envelope = constraints.build_envelope(pid)
     command = [python, str(Path(__file__).resolve().parents[1] / "build_model.py"), "--project", str(p),
                "--revision", revision, "--engine", engine, '--build-envelope', json.dumps(envelope)]
+    if note:
+        command.extend(['--note', note.strip()[:240]])
     with project_write_lock(p) as project_id:
         if out.exists():
             raise WorkflowError("Built revisions are immutable; create a new revision")
@@ -449,6 +486,7 @@ def build(pid, revision, engine):
             raise WorkflowError("Model build has failing validation checks")
         validate_build_lineage(p, revision, manifest)
         data = read_json(p / "project.json")
+        data.pop("current_job_id", None)
         data.update(current_revision=revision, status="awaiting_review", updated_at=now())
         write_json(p / "project.json", data)
         return manifest
@@ -466,6 +504,15 @@ def revision_files(p, revision):
             if f.is_file() and "__pycache__" not in f.parts and not f.name.startswith("."):
                 entries[f.relative_to(p).as_posix()] = digest(f)
     return entries
+
+
+def revision_matches(p, revision, expected):
+    current = revision_files(p, revision)
+    # A subsequently restored display asset is not a change to an old slice input.
+    optional = f"Exports/{revision}/model.glb"
+    if optional not in expected:
+        current.pop(optional, None)
+    return current == expected
 
 
 def validate_3mf(path, plate=1):
@@ -495,7 +542,8 @@ def validate_build_lineage(p, revision, manifest):
     if required not in artifacts:
         raise WorkflowError("Build manifest does not identify the model STL")
     for rel, expected in artifacts.items():
-        if not (rel.startswith(f"Exports/{revision}/") or rel.startswith(f"Preview/{revision}/")):
+        if (not isinstance(rel, str) or '..' in Path(rel).parts
+                or not (rel.startswith(f"Exports/{revision}/") or rel.startswith(f"Preview/{revision}/"))):
             raise WorkflowError("Build artifact provenance crosses revision boundary")
         if digest(safe_path(p, rel)) != expected:
             raise WorkflowError("Build output changed since validation; create a new revision and rebuild")
@@ -565,37 +613,16 @@ def inspect_slice(pid, jid, refresh=False):
         return inspected
 
 
-def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapping=None, bed_type=None, input_3mf=None, preserve_layout=False):
-    p = project_path(pid)
-    revision = revision or read_json(p / "project.json").get("current_revision")
-    if not revision:
-        raise WorkflowError("Build a model first")
-    from . import design
-    design.require_if_configured(pid, "release", revision=revision)
-    source = p / "Exports" / revision / "model.stl"
-    if not source.is_file():
-        raise WorkflowError("Model STL is missing")
-    manifest = read_json(p / "Exports" / revision / "build.json", {})
-    if manifest.get("verified") is not True or not manifest.get("checks") or any(v is not True for v in manifest["checks"].values()):
-        raise WorkflowError("Slice requires a verified build with passing checks")
-    validate_build_lineage(p, revision, manifest)
-    from . import ingest
-    ingest.require_preview(p, revision)
-    input_inspection = None
-    if preserve_layout and input_3mf is None:
-        raise WorkflowError("Preserving layout requires a manifest-bound controlled 3MF")
-    if input_3mf is not None:
-        rel = str(input_3mf)
-        if not rel.startswith(f"Exports/{revision}/") or Path(rel).suffix.lower() != ".3mf":
-            raise WorkflowError("Controlled 3MF must be an artifact inside the selected revision's Exports directory")
-        source = safe_path(p, rel)
-        if manifest.get("artifacts", {}).get(rel) != digest(source):
-            raise WorkflowError("3MF source must be registered in the verified build manifest")
-        from . import three_mf
-        input_inspection = three_mf.inspect(source, len(filaments))
-    if plate != 1:
-        raise WorkflowError("The single-model slice path supports plate 1 only")
-    profiles = [Path(machine).resolve(), Path(process).resolve()] + [Path(x).resolve() for x in filaments]
+def _record_setup_failure(jd, pending):
+    # Only applies before the slice worker receives a pending job. Preserve the
+    # partial snapshots for diagnosis and allocate a fresh ID on the next try.
+    if read_json(jd/'job.json') == pending and any(f.name != 'job.json' for f in jd.iterdir()):
+        write_json(jd/'job.json', dict(pending, state='slice_failed', updated_at=now(),
+                                     error='准备切片输入失败，请核对配置与模型后重新切片。'))
+
+
+def checked_profile_sources(profiles):
+    """Check candidate bytes and every bundled source against this Studio installation."""
     provenance = {}
     official_profiles = platforms.profile_directory(config()).resolve()
     for profile in profiles:
@@ -613,6 +640,48 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
                 if not source_file.is_relative_to(official_profiles) or source_file.suffix != ".json" or not source_file.is_file() or digest(source_file) != dependency.get("sha256"):
                     raise WorkflowError("Official profile dependency changed or escaped the bundled profile directory")
             provenance[profile] = sidecar
+    return provenance
+
+
+def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapping=None, bed_type=None, input_3mf=None, preserve_layout=False):
+    p = project_path(pid)
+    revision = revision or read_json(p / "project.json").get("current_revision")
+    if not revision:
+        raise WorkflowError("Build a model first")
+    from . import design
+    design.require_if_configured(pid, "release", revision=revision)
+    source = p / "Exports" / revision / "model.stl"
+    if not source.is_file():
+        raise WorkflowError("Model STL is missing")
+    manifest = read_json(p / "Exports" / revision / "build.json", {})
+    if manifest.get("verified") is not True or not manifest.get("checks") or any(v is not True for v in manifest["checks"].values()):
+        raise WorkflowError("Slice requires a verified build with passing checks")
+    validate_build_lineage(p, revision, manifest)
+    from . import ingest
+    ingest.require_preview(p, revision)
+    from . import color_binding
+    if manifest.get('color_design') and input_3mf is None:
+        input_3mf = f'Exports/{revision}/parts.3mf'
+    color_binding.require_input(p, revision, manifest, input_3mf, len(filaments))
+    input_inspection = None
+    if preserve_layout and input_3mf is None:
+        raise WorkflowError("Preserving layout requires a manifest-bound controlled 3MF")
+    if input_3mf is not None:
+        rel = str(input_3mf)
+        if not rel.startswith(f"Exports/{revision}/") or Path(rel).suffix.lower() != ".3mf":
+            raise WorkflowError("Controlled 3MF must be an artifact inside the selected revision's Exports directory")
+        source = safe_path(p, rel)
+        if manifest.get("artifacts", {}).get(rel) != digest(source):
+            raise WorkflowError("3MF source must be registered in the verified build manifest")
+        from . import three_mf
+        if pid == "P009" and revision == "v047" and rel == "Exports/v047/model.3mf":
+            input_inspection = three_mf.inspect_reviewed_shoulder(source, len(filaments))
+        else:
+            input_inspection = three_mf.inspect(source, len(filaments))
+    if plate != 1:
+        raise WorkflowError("The single-model slice path supports plate 1 only")
+    profiles = [Path(machine).resolve(), Path(process).resolve()] + [Path(x).resolve() for x in filaments]
+    provenance = checked_profile_sources(profiles)
     if not filaments:
         raise WorkflowError("At least one explicit full filament profile is required")
     for f in profiles:
@@ -632,11 +701,29 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
     slicer = config().get("slicer_path", platforms.tool_defaults()["slicer_path"])
     if not Path(slicer).is_file():
         raise WorkflowError("Bambu Studio executable not available")
-    with project_write_lock(p):
+    with project_write_lock(p), contextlib.ExitStack() as setup:
+        if read_json(p/'Exports'/revision/'build.json') != manifest:
+            raise WorkflowError("Build changed while preparing the slice")
         validate_build_lineage(p, revision, manifest)
-        jid = "J" + dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-        jd = p / "Print" / jid
-        (jd / "Profiles").mkdir(parents=True)
+        color_binding.require_input(p, revision, manifest, input_3mf, len(filaments))
+        metadata = read_json(p / "project.json")
+        if manifest.get('revision_kind') in ('color', 'reprint') and metadata.get('current_revision') != revision:
+            raise WorkflowError("Select the revision explicitly before slicing")
+        pending = current_attempt(p, metadata) if manifest.get('revision_kind') == 'reprint' else None
+        if pending and pending.get('state') == 'awaiting_slice':
+            jid = pending['id']
+            jd = job_path(pid, jid)
+            if (jd.name != jid or metadata.get('current_job_id') != jid or not pending.get('preparation')
+                    or {file.name for file in jd.iterdir()} != {'job.json'}
+                    or revision_files(p, revision) != pending.get('source_hashes')):
+                raise WorkflowError('Selected preparation changed; inspect the job before slicing')
+            setup.callback(_record_setup_failure, jd, pending)
+        else:
+            pending = None
+            jid = "J" + dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+            jd = safe_path(p, f"Print/{jid}", require_file=False)
+            jd.mkdir(parents=True)
+        (jd / "Profiles").mkdir()
         copied = []
         for i, f in enumerate(profiles):
             target = jd / "Profiles" / f"{i:02}-{f.name}"
@@ -654,7 +741,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             snapshot = jd / "Input/model.3mf"
             snapshot.parent.mkdir()
             shutil.copy2(source, snapshot)
-            if digest(snapshot) != digest(source):
+            if digest(snapshot) != manifest["artifacts"][source_relative] or digest(snapshot) != digest(source):
                 raise WorkflowError("3MF source changed while snapshotting")
             input_hashes = {"Input/model.3mf": digest(snapshot)}
             source = snapshot
@@ -682,6 +769,8 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
         out = jd / "job.gcode.3mf"
         command = [slicer, "--load-settings", ";".join(map(str, copied[:2])), "--load-filaments", ";".join(map(str, copied[2:])), "--arrange", "0" if preserve_layout else "1", "--slice", "1", "--export-3mf", str(out), str(source)]
         job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {str(x.relative_to(jd)): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
+        if pending:
+            job.update(preparation=pending['preparation'], created_at=pending['created_at'])
         job["requested_bed_type"] = bed_type
         job["preserve_layout"] = preserve_layout
         if input_inspection is not None:
@@ -690,6 +779,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             if manual_evidence is not None:
                 job["slice_input"]["manual_project"] = manual_evidence
         write_json(jd / "job.json", job)
+        setup.pop_all()
         try:
             r = subprocess.run(command, capture_output=True, text=True, timeout=900)
             (jd / "slicing.log").write_text(r.stdout + "\n" + r.stderr, encoding="utf-8")
@@ -703,6 +793,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
                 if manual_evidence and manual_evidence.get('selected_object_filament_assignments'):
                     output_inspection = {**input_inspection, 'object_filament_assignments': manual_evidence['selected_object_filament_assignments']}
                 three_mf.validate_slice_output(out, output_inspection, plate)
+                color_binding.require_output(out, manifest, plate)
                 if preserve_layout:
                     import xml.etree.ElementTree as ET
                     with zipfile.ZipFile(source) as archive:
@@ -712,7 +803,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             if manual_evidence is not None:
                 job['manual_project_audit'] = manual_project.validate_output(out, plate, variant=manual_evidence['plate_variant'])
             validate_build_lineage(p, revision, manifest)
-            if revision_files(p, revision) != job["source_hashes"]:
+            if not revision_matches(p, revision, job["source_hashes"]):
                 raise WorkflowError("Source files changed during slicing; output is not approvable")
         except Exception as e:
             job.update(state="slice_failed", error=str(e), updated_at=now())
@@ -721,6 +812,9 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
         issues = print_configuration_issues(job)
         job.update(state="awaiting_configuration" if issues else "awaiting_approval", trial_only=bool(issues), configuration_issues=issues, artifact_sha256=digest(out), updated_at=now())
         write_json(jd / "job.json", job)
+        if manifest.get('revision_kind') == 'reprint':
+            metadata.update(current_job_id=jid, status=job['state'], updated_at=now())
+            write_json(p/'project.json', metadata)
         return job
 
 
@@ -731,14 +825,21 @@ def job_path(pid, jid):
 
 
 def job_fingerprint(p, jd, job):
+    return _fingerprint_for_project(p, jd, job, read_json(p / 'project.json'))
+
+
+def _fingerprint_for_project(p, jd, job, metadata):
     from . import machine_profiles
-    if read_json(p / "project.json").get("current_revision") != job["revision"]:
+    if (job.get('id') != jd.name or job.get('project_id') != metadata.get('id')
+            or job.get('state') == 'awaiting_slice'):
+        raise WorkflowError("A bound, sliced job is required before approval")
+    if metadata.get("current_revision") != job["revision"]:
         raise WorkflowError("Project revision changed; previous approval is stale")
     if not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (job.get("mapping", {}).get("fts_installed") is not False or fts_declaration() is not False):
         raise WorkflowError("FTS hardware declaration changed or is unconfirmed; previous route approval is invalid")
     validate_3mf(jd / job["artifact"], job.get("plate", 1))
     current_source = revision_files(p, job["revision"])
-    if current_source != job["source_hashes"]:
+    if not revision_matches(p, job["revision"], job["source_hashes"]):
         raise WorkflowError("Source or model changed; re-slice and request new approval")
     for rel, expected in job["profile_hashes"].items():
         if digest(safe_path(jd, rel)) != expected:
@@ -758,6 +859,14 @@ def job_fingerprint(p, jd, job):
     if job.get("input_hashes"):
         value["inputs"] = job["input_hashes"]
         value["slice_input"] = job.get("slice_input")
+    manifest = read_json(p / 'Exports' / job['revision'] / 'build.json', {})
+    if manifest.get('revision_kind') in ('color', 'reprint'):
+        if metadata.get('current_job_id') != job['id']:
+            raise WorkflowError('Current print job changed; previous approval is stale')
+        from . import color_binding
+        color_binding.validate_ready(p, jd, job, manifest)
+        value['job_id'] = job['id']
+        value['project_id'] = job['project_id']
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
@@ -868,29 +977,50 @@ def retry_job(pid, jid, note, mapping=None):
             raise WorkflowError("Retry mapping must be an object")
         issues = print_configuration_issues(job)
         job.update(state="awaiting_configuration" if issues else "awaiting_approval", trial_only=bool(issues), configuration_issues=issues)
-        job_fingerprint(p, new_dir, job)
-        write_json(new_dir / "job.json", job)
+        # Validate the candidate against the exact metadata about to be committed.
         project.update(current_job_id=new_id, status=job["state"], updated_at=now())
+        _fingerprint_for_project(p, new_dir, job, project)
+        write_json(new_dir / "job.json", job)
         write_json(p / "project.json", project)
         return job
 
 
-def review(pid, note, outcome):
+def review(pid, note, outcome, job_id=None):
     if outcome not in {"passed", "failed", "needs_changes"}:
         raise WorkflowError("Review outcome must be passed, failed, or needs_changes")
     if not note.strip():
         raise WorkflowError("A physical review note is required")
     p = project_path(pid)
-    with project_write_lock(p):
+    with project_write_lock(p), lock('printer'):
         data = read_json(p / "project.json")
         if data.get("status") == "archived":
             raise WorkflowError("Archived projects remain archived; explicitly reopen before review")
+        from . import timeline
+        revision = data.get("current_revision")
+        attempts = [j for j in timeline.jobs(p) if j['revision'] == revision]
+        selected = job_id or data.get('current_job_id')
+        job = next((j for j in attempts if j['id'] == selected), None) if selected else (
+            attempts[0] if len(attempts) == 1 else None)
+        if job_id and (not job or job != current_attempt(p, data, attempts)):
+            raise WorkflowError("Physical review must identify the current revision and attempt")
         if outcome == "passed":
-            jobs = [read_json(f, {}) for f in (p / "Print").glob("*/job.json")]
-            if not any(j.get("state") == "awaiting_physical_review" and j.get("revision") == data.get("current_revision") for j in jobs):
-                raise WorkflowError("A confirmed completed print of the current revision is required before physical acceptance")
-        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
-        (p / "Review" / f"{stamp}.md").write_text(f"# 实物复盘\n\n日期：{now()}\n结果：{outcome}\n\n{note}\n", encoding="utf-8")
+            if (not job or job.get("state") != "awaiting_physical_review" or job.get("receipt_conflict")
+                    or job.get("receipt_unresolved") or not timeline.artifact_matches(p, job) or not job.get("source_hashes")
+                    or not revision_matches(p, revision, job["source_hashes"])):
+                raise WorkflowError("A confirmed completed print of the current revision and exact job is required before physical acceptance")
+            from . import ingest
+            ingest.require_preview(p, revision)
+        stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+        at = now()
+        rel = f"Review/{stamp}.md"
+        path = safe_path(p, rel, require_file=False)
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(f"# 实物复盘\n\n日期：{at}\n版本：{revision or '未知'}\n任务：{job['id'] if job else '未知'}\n结果：{outcome}\n\n{note}\n")
+        if job and job.get("artifact_sha256"):
+            record = safe_path(p, f"Review/{revision}/physical-{stamp}.json", require_file=False)
+            write_json(record, dict(project_id=data['id'], revision=revision, job_id=job['id'],
+                artifact_sha256=job['artifact_sha256'], at=at, outcome=outcome, note_path=rel, note_sha256=digest(path),
+                model_sha256=job.get('source_hashes', {}).get(f'Exports/{revision}/model.glb')))
         data.update(status="completed" if outcome == "passed" else "needs_changes", updated_at=now())
         write_json(p / "project.json", data)
         return {"project_id": pid, "outcome": outcome}
@@ -933,9 +1063,33 @@ def library():
     return {"documents": rows, "device_card": card.read_text(encoding="utf-8") if card.exists() else "本机配置尚未核验。"}
 
 
+def modeling_status(cfg):
+    """Report dependencies without executing a configured external interpreter."""
+    from importlib.util import find_spec
+    modules = ('numpy', 'trimesh', 'scipy', 'networkx', 'lxml', 'PIL')
+    missing = [name for name in modules if find_spec(name) is None]
+    cadquery = find_spec('cadquery') is not None
+    internal = Path(cfg.get('cad_python') or sys.executable).absolute() == Path(sys.executable).absolute()
+    setup = 'scripts/setup.ps1' if sys.platform == 'win32' else 'bash scripts/setup.sh'
+    fixes = []
+    if not cadquery:
+        fixes.append(setup + ' --models')
+    elif missing:
+        fixes.append(setup)
+    if not internal:
+        fixes.append('Check dependencies in the separate cad_python interpreter before building.')
+    blender_found = platforms.tool_file_status(cfg.get('blender_path')) == 'found'
+    if not blender_found:
+        fixes.append('Install Blender separately and set blender_path in Runtime/config.json.')
+    return {'verification': 'module_discovery_and_file_presence_only',
+            'missing_mesh_modules': missing, 'cadquery_in_workspace': cadquery,
+            'build_python': 'workspace' if internal else 'external_unchecked',
+            'blender_found': blender_found, 'next_steps': fixes}
+
+
 def doctor():
     cfg = config()
-    required = {"builder": ROOT / "Harness/build_model.py", "slicer": Path(cfg.get("slicer_path", platforms.tool_defaults()["slicer_path"]))}
+    required = {"builder": ROOT / "Harness/build_model.py", "slicer": Path(cfg.get("slicer_path") or platforms.tool_defaults()["slicer_path"])}
     for k in ("cad_python", "blender_path"):
         required[k] = Path(cfg[k]) if cfg.get(k) else None
     from . import inspection
@@ -943,4 +1097,12 @@ def doctor():
         inspector = inspection.self_test()
     except (WorkflowError, OSError) as error:
         inspector = {"available": False, "error": str(error), "fix": "Run the workspace Python with scripts/install_inspector.py", "executed": False}
-    return {"root": str(ROOT), "tools": {k: {"path": str(v) if v else None, "available": bool(v and v.is_file()), "verification": "file_exists_only"} for k, v in required.items()}, "offline_inspector": inspector, "printer_configured": cfg.get("printer_id") is not None, "context": context().get("loaded"), "missing_context": context().get("missing")}
+    tools = {}
+    for key, path in required.items():
+        status = platforms.tool_file_status(path)
+        tools[key] = {"path": str(path) if path else None, "available": status == "found",
+                      "verification": "file_exists_only", "status": status}
+    workspace = context()
+    return {"root": str(ROOT), "tools": tools, "offline_inspector": inspector, "modeling": modeling_status(cfg),
+            "printer_configured": cfg.get("printer_id") is not None,
+            "context": workspace.get("loaded"), "missing_context": workspace.get("missing")}

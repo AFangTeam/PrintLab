@@ -58,3 +58,64 @@ def test_wrong_cancelled_task_never_registers(workspace):
     core.write_json(p/'Print/Jold/native-observation.json',observation)
     with pytest.raises(core.WorkflowError,match='matching FAILED'):
         cancelled_transition.register('P001','Jold','Evidence/stop.json')
+
+
+@pytest.fixture
+def manual(workspace):
+    p, jd = workspace
+    job = core.read_json(jd/'job.json')
+    old = p/'Print/Jold'
+    core.write_json(old/'job.json', dict(job, id='Jold', state='failed'))
+    core.write_json(old/'dispatch.json', {'remote_task': REMOTE})
+    core.write_json(old/'native-observation.json', {
+        'at': core.now(), 'matching_task': True, 'fresh': True, 'remote_task': REMOTE,
+        'device': {'id': 7, 'current_print': REMOTE, 'state': 'FAILED', 'hms_errors': []}})
+    core.write_json(jd/'repair-lineage.json', {'repair_for': 'Jold'})
+    raw = dict(source='getSafetyStatus.raw', observed_at=core.now(), gcode_state='FAILED',
+               subtask_name=REMOTE, hms=[], print_error=0, bed_target_temper=0,
+               nozzle_target_temper=0, fail_reason='50348044')
+
+    def register(confirmed=True, **changes):
+        core.write_json(p/'Evidence/direct.json', {**raw, **changes})
+        return cancelled_transition.manual_cancel_observation(
+            'P001', 'Jold', 'Evidence/direct.json', user_confirmed=confirmed)
+    return register
+
+
+@pytest.mark.parametrize('reason', [50348044, '50348044', None, 0, '0'])
+def test_manual_clearance(workspace, manual, reason):
+    p, jd = workspace
+    record = manual(fail_reason=reason, print_error='0', bed_target_temper='0',
+                    nozzle_target_temper='0', mc_print_error_code='0')
+    assert 'receipt' not in record
+    approval = core.approve('P001', 'Jtest', '确认打印', True)
+    job = core.read_json(jd/'job.json')
+    proof = cancelled_transition.clearance(p, jd, job, approval)
+    assert proof['receiptSha256'] == core.digest(p/'Evidence/direct.json')
+    assert proof['previousTask'] == REMOTE
+    with pytest.raises(core.WorkflowError):
+        manual()
+
+
+@pytest.mark.parametrize('change', [
+    dict(confirmed=False), dict(fail_reason=50348045), dict(print_error='1'),
+    dict(mc_print_error_code=1), dict(nozzle_target_temper=200), dict(bed_target_temper='50'),
+    dict(hms=[1]), dict(subtask_name='other'), dict(gcode_state='IDLE'), dict(print_error=False),
+    dict(observed_at='2020-01-01T00:00:00Z'), dict(extra='unexpected')])
+def test_manual_refuses_invalid_evidence(manual, change):
+    with pytest.raises(core.WorkflowError):
+        manual(**change)
+
+
+@pytest.mark.parametrize('file,key,value', [
+    ('Evidence/direct.json', 'fail_reason', 0),
+    ('Print/Jold/native-observation.json', 'fresh', False),
+    ('Print/Jold/cancel-confirmation.json', 'user_confirmed', False),
+    ('Print/Jold/cancel-confirmation.json', 'previous_task', 'other')])
+def test_manual_revalidates_evidence(workspace, manual, file, key, value):
+    p, jd = workspace
+    manual()
+    approval = core.approve('P001', 'Jtest', '确认打印', True)
+    core.write_json(p/file, {**core.read_json(p/file), key: value})
+    with pytest.raises(core.WorkflowError):
+        cancelled_transition.clearance(p, jd, core.read_json(jd/'job.json'), approval)

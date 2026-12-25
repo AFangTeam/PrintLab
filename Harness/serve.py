@@ -16,6 +16,24 @@ import uvicorn
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def default_port(service):
+    if service != 'studio':
+        return 8017
+    # Match the existing CLI preview URL. Configuration can change only the
+    # port, never the loopback bind address or Tailscale opt-in.
+    from urllib.parse import urlsplit
+    try:
+        config = json.loads((ROOT / 'Runtime/config.json').read_text(encoding='utf-8'))
+        url = urlsplit(config.get('studio_url', ''))
+        if (url.scheme == 'http' and url.hostname == '127.0.0.1' and url.port
+                and not url.username and not url.password and not url.query and not url.fragment
+                and url.path in ('', '/')):
+            return url.port
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return 8018
+
+
 def listening_socket(host, port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -35,7 +53,7 @@ def main():
     p.add_argument('service', choices=['studio', 'bambuddy'])
     p.add_argument('--port', type=int, help='Override the default service port')
     args = p.parse_args()
-    port = args.port if args.port is not None else (8018 if args.service == 'studio' else 8017)
+    port = args.port if args.port is not None else default_port(args.service)
     if not 1 <= port <= 65535:
         p.error('port must be between 1 and 65535')
     if args.service == 'studio':

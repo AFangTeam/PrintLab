@@ -1,5 +1,7 @@
 # Install PrintLab
 
+Setup installs the geometry libraries for mesh inspection. Use `bash scripts/setup.sh --models` for the optional CadQuery kernel. During setup, run `printlab onboarding language en-GB` or `printlab onboarding language zh-CN` to match the owner's language. Use `printlab onboarding language auto` when unsure. An explicit browser choice takes priority.
+
 Use the [Windows guide](WINDOWS.md) on Windows. The commands below target Mac.
 
 ## Prerequisites
@@ -21,7 +23,7 @@ If Python is too old, install Python 3.11+ and run `PRINTLAB_PYTHON=/path/to/pyt
 
 ## Let the agent take over
 
-See the [user interaction guide](GETTING_STARTED.md) and [agent onboarding guide](AGENT_START.md) for actions and completion criteria. The workbench UI is currently Chinese; [language coverage](LANGUAGE.md) distinguishes translated instructions from remaining UI/reference work.
+See the [user interaction guide](GETTING_STARTED.md) and [agent onboarding guide](AGENT_START.md) for actions and completion criteria. The workbench supports English and Simplified Chinese. [language coverage](LANGUAGE.md) distinguishes translated instructions from remaining UI/reference work.
 
 Open this repository in Codex and use the README's installation prompt. Fill actual goals/preferences into `Context/profile.md`, choose an available model and record model preferences in `Context/agent-policy.json`. See `ROLES.md` for role prompts.
 

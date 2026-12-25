@@ -33,6 +33,28 @@ def _save(value, event):
     return value
 
 
+UI_LANGUAGES = ('zh-CN', 'en-GB')
+
+
+def get_ui_language():
+    data = state()
+    lang = data['ui_language'] if 'ui_language' in data else core.config().get('ui_language')
+    return lang if lang in UI_LANGUAGES else None
+
+
+def set_ui_language(lang):
+    if lang is None:
+        lang = 'auto'
+    if lang not in (*UI_LANGUAGES, 'auto'):
+        raise core.WorkflowError('Unsupported UI language')
+    with core.lock('onboarding'):
+        data = state()
+        if data.get('ui_language') != lang:
+            data['ui_language'] = lang
+            _save(data, {'action': 'language', 'ui_language': lang})
+    return lang if lang != 'auto' else None
+
+
 def _version(value, expected):
     if type(expected) is not int or value['version'] != expected:
         raise core.WorkflowError('Onboarding changed; reread onboarding status and merge the new information')

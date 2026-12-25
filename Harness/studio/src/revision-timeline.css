@@ -1,0 +1,106 @@
+main:has(.timeline-detail) {padding-top:24px}
+.timeline-detail {
+  --timeline-secondary: color-mix(in srgb, var(--text) 67%, var(--bg));
+  min-width: 0;
+}
+.timeline-detail .detail-heading {margin-bottom: 16px}
+.timeline-detail .detail-heading h1 {font-size: clamp(28px, 3vw, 38px); letter-spacing: -.035em}
+.timeline-detail .detail-heading p {margin: 8px 0 0; color: var(--timeline-secondary)}
+.timeline-detail .breadcrumb {margin-bottom: 8px}
+.timeline-detail .project-actions {display:flex; align-items:center; gap:16px}
+.revision-history {margin-bottom: 14px}
+.revision-title {display:flex; align-items:center; gap:16px; min-height:38px; margin:0 0 10px}
+.revision-title h2 {font-size:19px; font-weight:600; letter-spacing:0}
+.revision-title small {font-size:14px; color:var(--timeline-secondary); font-weight:450; margin-left:6px}
+.revision-title>span {margin-left:auto; font-size:13px; color:var(--timeline-secondary)}
+.revision-paging {display:flex; gap:4px}
+.revision-paging button {width:36px; height:36px; border:1px solid var(--line)}
+.revision-rail {
+  position:relative; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(196px,calc((100% - 42px)/4));
+  padding:3px 3px 8px; margin:0 -3px; gap:14px; list-style:none; overflow-x:auto;
+  scrollbar-width:thin; scrollbar-color:var(--line) transparent;
+  scroll-snap-type:x proximity; overscroll-behavior-inline:contain;
+}
+.revision-rail li {min-width:0; scroll-snap-align:start}
+.revision-item {
+  display:block; height:100%; background:var(--panel); overflow:hidden; border-radius:10px;
+  box-shadow:0 0 0 1px var(--line); transition:box-shadow .15s;
+}
+.revision-item:hover {box-shadow:0 0 0 1px var(--accent)}
+.revision-item[aria-current] {box-shadow:0 0 0 2px var(--accent); background:var(--accent-soft)}
+.revision-item:focus-visible {outline-offset:1px}
+.revision-picture {display:grid; position:relative; place-items:center; background:var(--stage); aspect-ratio:1.83}
+.revision-picture img {display:block; position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 66%}
+.revision-number, .revision-current {
+  position:absolute; top:9px; display:inline-flex; align-items:center; height:24px; padding:0 8px;
+  font-size:12px; font-weight:600; color:var(--text); background:var(--panel); border-radius:5px;
+}
+.revision-number {left:9px; font-variant-numeric:tabular-nums}
+.revision-current {right:9px; color:var(--accent); background:var(--accent-soft)}
+.revision-missing {color:var(--timeline-secondary); display:grid; justify-items:center; gap:8px; font-size:13px}
+.revision-caption {display:grid; gap:4px; padding:11px 13px 12px}
+.revision-caption strong {font-size:15px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.revision-caption time,.revision-state {font-size:12px; color:var(--timeline-secondary); font-variant-numeric:tabular-nums}
+.revision-state {display:flex; flex-wrap:wrap; align-items:center; gap:5px; color:var(--accent); font-weight:500}
+.revision-state span {margin-left:auto; font-weight:400; color:var(--timeline-secondary)}
+.timeline-detail .detail-top {grid-template-columns:minmax(0, 1fr) minmax(270px, 29%); gap:26px}
+.timeline-detail .model-stage {align-self:start}
+.timeline-detail .model-stage-top {font-size:14px; padding:18px 20px; flex-wrap:wrap; gap:8px}
+.timeline-detail .model-stage-top strong {font-size:16px}
+.timeline-detail .model-stage-top span {color:var(--timeline-secondary)}
+.timeline-detail .model-stage-bottom {font-size:13px; gap:16px; overflow-wrap:anywhere}
+.timeline-detail .model-viewer {height:clamp(320px,29vw,430px)}
+.timeline-detail .detail-sidebar {display:block; padding:4px 0; min-width:0}
+.timeline-detail .dimensions-strip {padding:12px 0 16px}
+.timeline-detail .dimensions-strip>div>span {color:var(--timeline-secondary)}
+.timeline-detail .spec-list {padding:5px 0}
+.timeline-detail .spec-list>div {font-size:13px; padding:7px 0}
+.timeline-detail .spec-list dt {color:var(--timeline-secondary); white-space:nowrap}
+.timeline-detail .spec-list dd {overflow-wrap:anywhere}
+.revision-parts {border-top:1px solid var(--line); padding-top:13px; margin:8px 0 12px}
+.revision-parts h3 {font-size:16px; margin:0 0 10px}
+.revision-material {display:flex; align-items:center; gap:10px; margin:9px 0}
+.revision-material>span {width:23px; height:23px; border-radius:50%; flex-shrink:0; border:1px solid #0002}
+.revision-material>div {font-size:14px; overflow-wrap:anywhere; line-height:1.5}
+.revision-material strong {margin-right:9px; font-weight:550}
+.revision-material small {display:block; font-size:12px; color:var(--timeline-secondary)}
+.revision-parts p,.revision-help,.revision-note {font-size:13px; line-height:1.65; color:var(--timeline-secondary); margin:10px 0}
+.revision-note {background:var(--accent-soft); padding:12px 16px; border-radius:8px; color:var(--accent); overflow-wrap:anywhere}
+.revision-note strong {display:block; font-size:15px; margin-bottom:4px}
+.revision-prepare {margin:0 0 14px}
+.revision-dialog {max-width:min(466px,calc(100% - 32px)); padding:26px; color:var(--text); text-align:left}
+.revision-dialog::backdrop {background:#0f211c80}
+.revision-dialog h2 {font-size:21px}
+.revision-dialog p {line-height:1.75; font-size:15px; margin:14px 0}
+.revision-dialog>div {display:flex; justify-content:flex-end; gap:12px; margin-top:24px}
+.timeline-detail .detail-tabs {margin-top:24px}
+.timeline-detail .detail-content {padding-top:22px}
+.timeline-detail .project-shop-link {margin:12px 0}
+@media(max-width: 960px) {
+  .timeline-detail .detail-top {grid-template-columns:minmax(0,1fr); gap:16px}
+  .timeline-detail .detail-heading {margin-bottom:14px}
+  .revision-rail {grid-auto-columns:minmax(182px,calc((100% - 28px)/3))}
+  .timeline-detail .detail-sidebar {padding:0}
+}
+@media(max-width: 640px) {
+  .timeline-detail .detail-heading {display:block}
+  .timeline-detail .project-actions {margin-top:12px; justify-content:space-between}
+  .revision-title {gap:8px; margin-bottom:7px}
+  .revision-title h2 {font-size:17px}
+  .revision-title small {display:none}
+  .revision-title>span {font-size:12px}
+  .revision-rail {grid-auto-columns:minmax(168px,52%); gap:10px}
+  .revision-picture {height:105px; aspect-ratio:auto}
+  .revision-caption {padding:10px}
+  .revision-caption strong {font-size:14px}
+  .revision-caption time,.revision-state {font-size:11px}
+  .revision-number,.revision-current {font-size:11px; height:21px; top:6px}
+  .revision-number {left:6px}
+  .revision-current {right:6px}
+  .revision-history {margin-bottom:10px}
+  .timeline-detail .model-stage-top,.timeline-detail .model-stage-bottom {padding:13px 15px; font-size:12px}
+  .timeline-detail .model-viewer {height:280px}
+  .timeline-detail .model-stage-top strong {font-size:14px}
+  .timeline-detail .dimensions-strip small {display:inline-block; margin-left:4px}
+}
+@media(prefers-reduced-motion:reduce) {.revision-item {transition:none}}

@@ -217,3 +217,21 @@ def validate_slice_output(path, inspection, plate=1):
     except (KeyError,ValueError,ET.ParseError,zipfile.BadZipFile) as exc:
         if isinstance(exc,core.WorkflowError):raise
         raise core.WorkflowError('Cannot verify controlled 3MF sliced material usage: '+str(exc)) from exc
+
+
+def inspect_reviewed_shoulder(path, filament_count):
+    """Frozen Studio geometry with a non-printing solid-wall modifier."""
+    reviewed = "b4aed6b9a1bc113af8053994f34d372418a4eee131e8c31b53f23eb881d9f3c3"
+    if filament_count != 2 or core.digest(path) != reviewed:
+        raise core.WorkflowError("Shoulder model or material count differs from reviewed project")
+    with zipfile.ZipFile(path) as archive:
+        if any(name.endswith(".gcode") for name in archive.namelist()):
+            raise core.WorkflowError("Expected an unsliced shoulder project")
+        parts = _xml(archive.read("Metadata/model_settings.config")).findall("object/part")
+        if [item.get("subtype") for item in parts] != ["normal_part", "modifier_part"]:
+            raise core.WorkflowError("Expected one shoulder body and one modifier")
+        values = {m.get("key"): m.get("value") for m in parts[1].findall("metadata")}
+        if values.get("wall_loops") != "80" or values.get("sparse_infill_density") != "0%":
+            raise core.WorkflowError("Shoulder wall modifier changed")
+    return {"kind": "reviewed_shoulder_project", "mesh_count": 1,
+            "object_filament_assignments": {"1": 1}, "modifier": values}

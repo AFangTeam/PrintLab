@@ -334,3 +334,24 @@ def test_init_and_packet_output_reject_symlink_directories(workspace, tmp_path):
     with pytest.raises(core.WorkflowError, match='Symbolic'):
         publication.prepare('P001')
     assert not list(outside.iterdir())
+
+
+def test_operations_guide_is_internal_and_only_for_requested_publication(workspace, monkeypatch):
+    from printlab import bambuddy
+    monkeypatch.setattr(bambuddy, 'inventory', lambda: {'state': 'isolated test'})
+    guide = core.ROOT / publication.OPS_GUIDE
+    guide.parent.mkdir(parents=True, exist_ok=True)
+    marker = 'Synthetic internal guide for testing only'
+    guide.write_text(marker, encoding='utf-8')
+    assert publication.OPS_GUIDE not in core.context('P001')['loaded']
+    save(workspace, original(workspace))
+    context = core.context('P001')
+    assert context['loaded'].count(publication.OPS_GUIDE) == 1
+    assert [d['text'] for d in context['documents'] if d['path'] == publication.OPS_GUIDE] == [marker]
+    result = publication.prepare('P001')
+    assert not result['uploaded'] and not result['upload_authorized']
+    packet = Path(result['package'])
+    assert marker in (packet / 'review.md').read_text()
+    assert marker not in (packet / 'description-draft.md').read_text()
+    assert marker not in (packet / 'record.json').read_text()
+    assert core.read_json(packet / 'manifest.json')['files']['review.md'] == core.digest(packet / 'review.md')

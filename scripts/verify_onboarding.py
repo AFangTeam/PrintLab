@@ -24,8 +24,10 @@ def main():
     checks = []
     with tempfile.TemporaryDirectory(prefix='PrintLab onboarding ') as temporary:
         workspace = Path(temporary).resolve()
-        for name in ('Templates', 'config'):
-            shutil.copytree(ROOT / name, workspace / name)
+        shutil.copytree(ROOT / 'Templates', workspace / 'Templates')
+        (workspace / 'config').mkdir()
+        for example in (ROOT / 'config').glob('*.example'):
+            shutil.copy2(example, workspace / 'config' / example.name)
         (workspace / 'Context').mkdir()
         for name in ('workflow.md', 'lessons.md', 'image-to-print.md'):
             shutil.copy2(ROOT / 'Context' / name, workspace / 'Context' / name)

@@ -48,14 +48,15 @@ def _glb(mesh, target):
     view.export(str(target))
 
 
-def _render(out, preview):
+def _render(out, preview, *, keep_materials=False):
     blender = core.config().get('blender_path')
     if not blender or not Path(blender).is_file():
         raise core.WorkflowError('Configure blender_path before generating model previews')
     preview.mkdir(parents=True, exist_ok=True)
     run = subprocess.run([blender, '--background', '--factory-startup', '--python-exit-code', '1',
         '--python', str(Path(__file__).resolve().parents[1] / 'build_model.py'), '--',
-        '--worker', 'render', '--output', str(out), '--preview', str(preview)],
+        '--worker', 'render', '--output', str(out), '--preview', str(preview),
+        *(['--keep-materials'] if keep_materials else [])],
         capture_output=True, text=True, timeout=240)
     if run.returncode:
         raise core.WorkflowError('Preview generation failed: ' + (run.stderr or run.stdout)[-1000:])
@@ -103,6 +104,8 @@ def ensure_preview(project, revision):
             raise core.WorkflowError('Existing display asset is empty or invalid; explicit repair required')
     if glb.is_file() and cover.is_file():
         return {'status': 'available', 'generated': []}
+    if core.read_json(out/'build.json', {}).get('revision_kind') in ('color', 'reprint'):
+        raise core.WorkflowError('Restore the exact registered assets or render a new revision. Uncolored recovery is unsafe.')
     source = next((out / name for name in ('model.stl', 'model.3mf') if (out / name).is_file()), None)
     if source is None:
         raise core.WorkflowError('Current revision has no source geometry for previews')
@@ -201,6 +204,7 @@ def ingest(pid, revision, source, note=''):
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     os.replace(src, dest); installed.append(dest)
                 data = dict(original)
+                data.pop('current_job_id', None)
                 data.update(current_revision=revision, status='awaiting_review', updated_at=core.now())
                 core.write_json(project / 'project.json', data)
             except Exception:

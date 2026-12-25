@@ -20,6 +20,19 @@ class Get(Projects):
     project_id: str = Field(pattern=r'^P[0-9]{3,}$', description='ID returned by colors_projects.')
 
 
+class Parts(Get):
+    revision: str | None = Field(default=None, pattern=r'^v[0-9]{3,}$')
+    split: bool = Field(default=False, description='Separate disconnected closed solids only, never surface painting.')
+
+
+class Render(Parts):
+    token: str = Field(min_length=1, description='Token from colors_parts for this source revision.')
+    name: str = Field(min_length=1, max_length=40)
+    note: str = Field(default='', max_length=240)
+    names: dict[str, str] = Field(default_factory=dict, description='Optional unique names keyed by source part ID.')
+    assignments: dict[str, str] = Field(min_length=1, description='Every source part ID mapped to a palette ID from colors_parts.')
+
+
 class Check(Get):
     job_id: str = Field(pattern=r'^J[\w-]+$', description='Existing print job ID for an offline slice color comparison.')
 
@@ -43,8 +56,10 @@ class Propose(Paint):
 
 
 TOOLS = {
+    'colors_parts': (Parts, 'Read real solid IDs, dimensions and available inventory for an agent-designed model version.'),
+    'colors_render': (Render, 'Create a new GLB and four views in this project from named parts and available spools. Keeps the print target unchanged.'),
     'colors_projects': (Projects, 'List local PrintLab project IDs and revisions.'),
-    'colors_check': (Check, 'Compare confirmed colors with one existing sliced plate. Read only. Never verifies part placement or grants approval.'),
+    'colors_check': (Check, 'Compare palette and named part assignments with one saved slice. Check part_status separately. Never grants approval.'),
     'colors_get': (Get, 'Read current part IDs, palette, choices, proposals and token. Use palette IDs or #RRGGBB strings in edits, never entire swatch objects.'),
     'colors_define': (Define, 'Define named parts during concept design, before modeling. Read back their IDs.'),
     'colors_paint': (Paint, 'Update selected draft parts. Prefer available palette IDs. Never approves colors or prints.'),
@@ -64,6 +79,10 @@ def call(name, arguments):
     if name == 'colors_projects':
         return colors.projects()
     pid = args.pop('project_id')
+    if name in ('colors_parts', 'colors_render'):
+        from . import color_versions
+        operation = color_versions.inspect if name == 'colors_parts' else color_versions.render
+        return operation(pid, **args)
     if name == 'colors_check':
         from . import color_check
         return color_check.check(pid, args['job_id'])
@@ -126,7 +145,7 @@ class Session:
             self.version = requested if requested in VERSIONS else VERSIONS[0]
             result = {'protocolVersion': self.version, 'capabilities': {'tools': {'listChanged': False}},
                       'serverInfo': {'name': 'printlab-colors', 'version': __version__},
-                      'instructions': 'Read colors_get before edits. Preserve user choices. Only the workbench can confirm colors.'}
+                      'instructions': 'Use colors_parts then colors_render for stock-based model versions. Read colors_get before draft edits. Never approve printing.'}
         elif method == 'ping':
             result = {}
         elif not self.ready:
@@ -134,7 +153,7 @@ class Session:
         elif method == 'tools/list':
             result = {'tools': [
                 {'name': name, 'description': description, 'inputSchema': model.model_json_schema(),
-                 'annotations': {'readOnlyHint': name in ('colors_projects', 'colors_get', 'colors_check')}}
+                 'annotations': {'readOnlyHint': name in ('colors_projects', 'colors_get', 'colors_parts', 'colors_check')}}
                 for name, (model, description) in TOOLS.items()]}
         elif method == 'tools/call':
             name = params.get('name')
