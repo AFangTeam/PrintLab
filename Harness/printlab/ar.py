@@ -13,7 +13,7 @@ def _load_stl(path):
     if len(data) < 84:
         raise core.WorkflowError("STL mesh must be a non-empty binary STL: " + Path(path).name)
     count = int(np.frombuffer(data, dtype="<u4", count=1, offset=80)[0])
-    if count == 0 or len(data) != 84 + count * 50:
+    if count == 0 or len(data) < 84 + count * 50:
         raise core.WorkflowError("STL mesh must be a non-empty binary STL: " + Path(path).name)
     dtype = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
     triangles = np.frombuffer(data, dtype=dtype, count=count, offset=84)["v"].astype(np.float64)
@@ -38,12 +38,10 @@ def _prepare_mesh(vertices, faces):
     if signed_volume < 0:
         oriented = oriented[:, ::-1].copy()
         face_normals = -face_normals
-    normals = np.zeros_like(prepared)
-    for index in range(3):
-        np.add.at(normals, oriented[:, index], face_normals)
-    lengths = np.linalg.norm(normals, axis=1)
+    lengths = np.linalg.norm(face_normals, axis=1)
     lengths[lengths == 0] = 1
-    normals /= lengths[:, None]
+    face_normals /= lengths[:, None]
+    normals = np.repeat(face_normals, 3, axis=0)
     return prepared, oriented, normals, dimensions
 
 
@@ -79,6 +77,7 @@ def _write_usda(path, prim, vertices, faces, normals, source_label):
         "    )",
         "    {",
         "        uniform bool doubleSided = 1",
+        '        uniform token subdivisionScheme = "none"',
     ]
     append_array(lines, "int[] faceVertexCounts", ["3"] * len(faces), 1000)
     append_array(lines, "int[] faceVertexIndices", [str(value) for value in faces.reshape(-1)], 1000)
@@ -88,7 +87,7 @@ def _write_usda(path, prim, vertices, faces, normals, source_label):
                  [f"({x:.4f}, {y:.4f}, {z:.4f})" for x, y, z in normals], 250)
     lines[-1] += " ("
     lines += [
-        '            interpolation = "vertex"',
+        '            interpolation = "faceVarying"',
         "        )",
         f"        float3[] extent = [({number(minimum[0])}, {number(minimum[1])}, {number(minimum[2])}), "
         f"({number(maximum[0])}, {number(maximum[1])}, {number(maximum[2])})]",
