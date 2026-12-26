@@ -22,6 +22,7 @@ from . import core, materials
 
 
 DEFAULT_URL = "http://127.0.0.1:8017"
+STAGED_MANUAL_START = "staged_awaiting_manual_start"
 
 
 def service_url(value):
@@ -454,11 +455,35 @@ def preflight(p, jd, job, approval, client, *, native=False, official=False):
     return status
 
 
-def submit(pid, jid, execute=False, client_factory=None):
-    if core.read_json(core.job_path(pid, jid) / "job.json").get("mapping", {}).get("transport") == "bambu_studio":
+def _staged_result(pid, jid, jd, job, receipt, client):
+    try:
+        result = reconcile(pid, jid, client=client)
+    except core.WorkflowError:
+        raise
+    except Exception as exc:
+        stamp = core.now()
+        prior = job.get("reconciliation", {})
+        job["reconciliation"] = {"state": "unavailable", "checked_at": stamp,
+                                 "last_success_at": prior.get("last_success_at"),
+                                 "error_type": type(exc).__name__,
+                                 "message": "任务已在队列暂存并等待手动启动；再次读回失败，不会自动启动。"}
+        job["updated_at"] = stamp
+        core.write_json(jd / "job.json", job)
+        result = {"job": job, "queue_state": "pending", "device_state": None, "connected": None,
+                  "matching_task": False, "fresh": False, "telemetry_age_seconds": None}
+    result.update(stage_only=True, manual_start_required=True, staged=True)
+    return result
+
+
+def submit(pid, jid, execute=False, client_factory=None, stage_only=False):
+    mapping = core.read_json(core.job_path(pid, jid) / "job.json").get("mapping", {})
+    transport = mapping.get("transport")
+    if stage_only and transport in {"bambu_studio", "bambu_native"}:
+        raise core.WorkflowError("Stage-only manual-start mode requires the Bambuddy queue route")
+    if transport == "bambu_studio":
         from . import official
         return official.submit(pid, jid, execute, client_factory)
-    if core.read_json(core.job_path(pid, jid) / "job.json").get("mapping", {}).get("transport") == "bambu_native":
+    if transport == "bambu_native":
         from . import native
         return native.submit(pid, jid, execute, client_factory)
     factory = client_factory or Client
@@ -472,8 +497,13 @@ def submit(pid, jid, execute=False, client_factory=None):
             from . import recovery
             recovery.before_submit(jd, job, approval, client)
             if not execute:
-                return {"ready": True, "executed": False, "job_id": jid, "device": status.get("state")}
+                result = {"ready": True, "executed": False, "job_id": jid, "device": status.get("state")}
+                if stage_only:
+                    result.update(stage_only=True, manual_start_required=True)
+                return result
             receipt = {"id": str(uuid.uuid4()), "job_id": jid, "created_at": core.now(), "state": "uploading", "fingerprint": approval["fingerprint"]}
+            if stage_only:
+                receipt.update(stage_only=True, manual_start_required=True)
             core.write_json(jd / "dispatch.json", receipt)  # durable before the first write
             job.update(state="dispatching", updated_at=core.now())
             core.write_json(jd / "job.json", job)
@@ -512,6 +542,13 @@ def submit(pid, jid, execute=False, client_factory=None):
                     raise core.WorkflowError("Loaded filament identity changed while staging; reconcile the queue before proceeding")
                 if core.job_fingerprint(p, jd, job) != approval["fingerprint"]:
                     raise core.WorkflowError("Approved files changed while staging")
+                if stage_only:
+                    stamp = core.now()
+                    receipt.update(state=STAGED_MANUAL_START, staged_at=stamp, updated_at=stamp)
+                    core.write_json(jd / "dispatch.json", receipt)
+                    job.update(state=STAGED_MANUAL_START, queue_id=item["id"], updated_at=stamp)
+                    core.write_json(jd / "job.json", job)
+                    return _staged_result(pid, jid, jd, job, receipt, client)
                 receipt.update(state="start_requested", start_requested_at=core.now())
                 core.write_json(jd / "dispatch.json", receipt)
                 client.post(f"queue/{item['id']}/start")
@@ -619,7 +656,11 @@ def reconcile(pid, jid, client=None):
         live = client.get(f"printers/{job['printer_id']}/status")
         state = remote.get("status")
         mapped = {"pending": "submitted", "printing": "printing", "completed": "awaiting_physical_review", "failed": "failed", "cancelled": "cancelled", "skipped": "cancelled"}.get(state, "dispatch_unknown")
+        staged_only = receipt.get("stage_only") is True
+        verified_stage = staged_only and receipt.get("state") == STAGED_MANUAL_START
         if state == "pending" and remote.get("manual_start"):
+            mapped = STAGED_MANUAL_START if verified_stage else "staged_requires_reconciliation"
+        elif staged_only and state == "pending":
             mapped = "staged_requires_reconciliation"
         stamp = core.now()
         age = telemetry_age(live)
@@ -639,14 +680,17 @@ def reconcile(pid, jid, client=None):
         if project_state in {"printing", "awaiting_physical_review", "needs_changes"} and _is_current_attempt(core.project_path(pid), job):
             project.update(status=project_state, updated_at=core.now())
             core.write_json(core.project_path(pid) / "project.json", project)
-        return {"job": job, "queue_state": state, "device_state": live.get("state"), "connected": live.get("connected"),
-                "matching_task": matching, "fresh": not stale, "telemetry_age_seconds": telemetry_age(live)}
+        result = {"job": job, "queue_state": state, "device_state": live.get("state"), "connected": live.get("connected"),
+                  "matching_task": matching, "fresh": not stale, "telemetry_age_seconds": telemetry_age(live)}
+        if mapped == STAGED_MANUAL_START:
+            result.update(stage_only=True, manual_start_required=True, staged=True)
+        return result
     finally:
         if own:
             client.close()
 
 
-ACTIVE_JOB_STATES = {"dispatching", "dispatch_unknown", "submitted", "preparing", "running", "printing", "paused", "staged_requires_reconciliation"}
+ACTIVE_JOB_STATES = {"dispatching", "dispatch_unknown", "submitted", "preparing", "running", "printing", "paused", "staged_requires_reconciliation", STAGED_MANUAL_START}
 
 
 def ensure_no_active_dispatches(current_directory):

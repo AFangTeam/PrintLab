@@ -945,7 +945,7 @@ def retry_job(pid, jid, note, mapping=None):
     if not isinstance(note, str) or not note.strip():
         raise WorkflowError("Record why this new attempt is needed")
     terminal = {"failed", "cancelled", "awaiting_physical_review", "completed"}
-    active = {"dispatching", "submitted", "printing", "running", "preparing", "paused", "dispatch_unknown", "staged_requires_reconciliation"}
+    active = {"dispatching", "submitted", "printing", "running", "preparing", "paused", "dispatch_unknown", "staged_requires_reconciliation", "staged_awaiting_manual_start"}
     with lock("printer"):
         p, old_dir = project_path(pid), job_path(pid, jid)
         project = read_json(p / "project.json")

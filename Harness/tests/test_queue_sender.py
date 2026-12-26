@@ -153,6 +153,30 @@ def test_material_changed_during_upload_is_rechecked_before_start(queue_setup, f
     assert 'start_requested_at' not in core.read_json(directory / 'dispatch.json')
 
 
+def test_queue_stage_only_awaits_manual_start_and_blocks_duplicate(queue_setup):
+    client, base, directory = queue_setup
+    core.approve('P001', 'Jone', '确认打印', True)
+    result = bambuddy.submit('P001', 'Jone', True, stage_only=True)
+    assert client.posts == ['library/files', 'queue/']
+    assert client.queue['manual_start'] is True and client.queue['status'] == 'pending'
+    receipt = core.read_json(directory / 'dispatch.json')
+    assert receipt['state'] == bambuddy.STAGED_MANUAL_START and receipt['stage_only'] is True
+    assert 'start_requested_at' not in receipt
+    job = core.read_json(directory / 'job.json')
+    assert job['state'] == bambuddy.STAGED_MANUAL_START and job['queue_id'] == 9
+    assert result['job']['state'] == bambuddy.STAGED_MANUAL_START and result['manual_start_required'] is True
+    card = prepared.catalogue()['items'][0]
+    assert card['state'] == bambuddy.STAGED_MANUAL_START and '手动启动' in card['state_label']
+    assert not workbench.check('P001', 'Jone')['ready']
+    with pytest.raises(core.WorkflowError):
+        queue_sender.dispatch('P001', 'Jone')
+    assert bambuddy.reconcile('P001', 'Jone')['job']['state'] == bambuddy.STAGED_MANUAL_START
+    assert client.posts == ['library/files', 'queue/']
+    client.queue.update(status='printing', manual_start=False)
+    assert bambuddy.reconcile('P001', 'Jone')['job']['state'] == 'printing'
+    assert client.posts == ['library/files', 'queue/']
+
+
 def test_external_queue_never_advertises_sender_available(queue_setup):
     _, _, directory = queue_setup
     job = core.read_json(directory / 'job.json')

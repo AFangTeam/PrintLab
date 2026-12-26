@@ -181,7 +181,8 @@ def card(entry):
         p, jd = core.project_path(pid), core.job_path(pid, jid)
         job = core.read_json(jd / 'job.json')
         if job.get('state') not in PREPARED_STATES or (jd / 'dispatch.json').exists():
-            base.update(state=job.get('state', 'unavailable'), state_label='已发起或已归档')
+            base.update(state=job.get('state', 'unavailable'),
+                        state_label='已在队列暂存 · 等待手动启动' if job.get('state') == bambuddy.STAGED_MANUAL_START else '已发起或已归档')
         if core.read_json(p / 'project.json').get('current_revision') != job.get('revision'):
             base.update(state='stale', state_label='版本已更新，需重新核验')
         settings, rows, meta = _slice_info(jd, job)
