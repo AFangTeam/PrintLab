@@ -196,8 +196,65 @@ def association(archive, jobs):
     return {'project_id': None, 'project_name': None}
 
 
+def clean_reason(value):
+    if isinstance(value, str):
+        return ' '.join(value.split())[:1024] or None
+    return None
+
+
+def add_queue_errors(client, items, printer_id):
+    """Queue access is optional. Never assign an archive error to one of several runs."""
+    try:
+        queue = client.get('queue/')
+    except Exception:
+        return
+    if not isinstance(queue, list):
+        return
+    archives, logs = {}, {}
+    for row in items:
+        aid = row['archive_id']
+        if type(aid) is int and aid > 0:
+            archives[aid] = None if aid in archives else row
+        if row['id'].startswith('run-'):
+            logs[row['id']] = row
+
+    latest = {}
+    for entry in queue:
+        if not isinstance(entry, dict) or entry.get('printer_id', printer_id) != printer_id:
+            continue
+        message = clean_reason(entry.get('error_message'))
+        if not message:
+            continue
+        aid = entry.get('archive_id')
+        log_ids = [entry[k] for k in ('print_log_id', 'log_id') if entry.get(k) is not None]
+        if aid is not None and (type(aid) is not int or aid <= 0):
+            continue
+        if log_ids:
+            if any(type(i) is not int or i <= 0 or i != log_ids[0] for i in log_ids):
+                continue
+            row = logs.get(f'run-{log_ids[0]}')
+            if row and aid is not None and aid != row['archive_id']:
+                continue
+        else:
+            row = archives.get(aid)
+        if not row or row['failure_reason'] or row['status'] not in ('failed', 'archived', 'cancelled', 'unresolved'):
+            continue
+        # Bambuddy queue IDs increase with insertion, independent of response order.
+        qid = entry.get('id')
+        rank = qid if type(qid) is int else 0
+        if rank > latest.get(row['id'], (-1, None))[0]:
+            latest[row['id']] = (rank, message)
+    for row in items:
+        if row['id'] in latest:
+            row['failure_reason'] = latest[row['id']][1]
+
+
 def normalize(archive, run, jobs):
     source = run or archive
+    reason = clean_reason(source.get('failure_reason'))
+    if source.get('status') != 'completed':
+        reason = (reason or clean_reason(archive.get('failure_reason'))
+                  or clean_reason(source.get('error_message')) or clean_reason(archive.get('error_message')))
     raw = ((archive.get('extra_data') or {}).get('_print_data') or {}).get('raw_data') or {}
     design_id = str(raw.get('design_id') or '')
     started = timestamp(source.get('started_at'))
@@ -214,6 +271,7 @@ def normalize(archive, run, jobs):
         **linked,
         'origin': 'linked_project' if linked['project_id'] else 'external',
         'launch_app': None,  # Cloud task/design IDs do not prove Handy versus Studio.
+        'failure_reason': reason,
         'status': source.get('status', 'unknown'),
         'started_at': started, 'completed_at': ended,
         'created_at': timestamp(source.get('created_at')),
@@ -318,6 +376,7 @@ def view(force=False, client_factory=None, *, read_only=False):
                                    progress=live.get('progress'), status_source='fresh_device_archive_id')
                     else:
                         row.update(reported_status=row['status'], status='unresolved')
+            add_queue_errors(client, items, pid)
             events = [r for r in items if r['is_print_event']]
             recovery = {'policy': 'exact_plate_or_explicit_reference',
                         'records': len(events),

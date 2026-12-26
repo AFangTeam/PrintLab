@@ -246,3 +246,49 @@ def test_history_preview_priority(tmp_path, monkeypatch):
         1: 'sliced_plate', 2: 'reference_model', 3: 'archive_thumbnail'}
     assert saved.call_args_list == [call({}, rows[1]), call({}, rows[2])]
     client.http.get.assert_called_once_with('archives/3/thumbnail')
+
+
+def test_failure_reason_priority_and_completed_reprint():
+    a = dict(archive(), status='failed', failure_reason='  archive reason ')
+    run = dict(id=45, archive_id=1, status='failed', failure_reason=' run reason ', error_message='fallback')
+    assert history.normalize(a, run, [])['failure_reason'] == 'run reason'
+    run['failure_reason'] = '  '
+    assert history.normalize(a, run, [])['failure_reason'] == 'archive reason'
+    assert history.normalize(a, dict(run, status='completed'), [])['failure_reason'] is None
+    a['failure_reason'] = []
+    assert history.normalize(a, run, [])['failure_reason'] == 'fallback'
+    assert history.normalize(a, None, [])['failure_reason'] is None
+
+
+@pytest.mark.parametrize('queue', [None, {}, httpx.TimeoutException('timeout'), PermissionError(),
+    httpx.HTTPStatusError('missing', request=httpx.Request('GET', 'https://example.org'), response=httpx.Response(404)),
+    [dict(id=51, print_name='模型', error_message='same name'), dict(archive_id=True, error_message='invalid')]])
+def test_history_queue_optional(tmp_path, monkeypatch, queue):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    client = Mock()
+    client.get.side_effect = [[dict(archive(), status='archived')], [], queue]
+    data = history.view(force=True, client_factory=lambda: client)
+    assert data['state'] == 'current' and data['items'][0]['failure_reason'] is None
+    client.get.assert_called_with('queue/')
+
+
+def test_queue_errors_exact_ids_only():
+    rows = history.combine([dict(archive(44), status='archived', started_at=None), archive(46)],
+                           [dict(id=45, status='failed', archive_id=47),
+                            dict(id=48, status='failed', archive_id=47)], [])
+    client = Mock()
+    client.get.return_value = [
+        dict(id=49, archive_id=44, error_message=' nozzle mismatch '),
+        dict(id=40, archive_id=44, error_message='old'),
+        dict(id=50, print_log_id=45, error_message='[0500-0200-0003-000A]'),
+        dict(id=51, archive_id=46, error_message='completed'),
+        dict(id=52, archive_id=47, error_message='ambiguous'),
+        dict(id=53, log_id=48, archive_id=44, error_message='conflict'),
+        dict(id=54, printer_id=2, archive_id=44, error_message='other printer')]
+    history.add_queue_errors(client, rows, 1)
+    assert {r['id']: r['failure_reason'] for r in rows} == {
+        'archive-44': 'nozzle mismatch', 'run-45': '[0500-0200-0003-000A]',
+        'archive-46': None, 'run-48': None}
+    archived = next(r for r in rows if r['id'] == 'archive-44')
+    assert archived['status'] == 'archived' and not archived['is_print_event']
