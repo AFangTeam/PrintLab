@@ -867,9 +867,11 @@ def _fingerprint_for_project(p, jd, job, metadata):
         raise WorkflowError("Printer service endpoint changed; approval is stale")
     value = {"source": current_source, "profiles": job["profile_hashes"], "artifact": actual_sha,
              "printer_id": job["printer_id"], "bambuddy_url": job.get("bambuddy_url"), "mapping": job["mapping"], "plate": job["plate"], "revision": job["revision"], "slicer_sha256": job.get("slicer_sha256"), "requested_bed_type": job.get("requested_bed_type"), "curr_bed_type": job.get("curr_bed_type")}
-    # Preserve the pre-1.1 approval payload for default single-nozzle jobs.
+    # Preserve the pre-1.1 approval payload for default Standard jobs.
+    types = job.get("nozzle_volume_types")
+    standard = isinstance(types, list) and types and all(t == "Standard" for t in types)
     if (job.get("requested_nozzle_volume_type") not in (None, "Standard")
-            or job.get("nozzle_volume_types") not in (None, ["Standard"])):
+            or (types is not None and not standard)):
         for key in ("requested_nozzle_volume_type", "nozzle_volume_types"):
             if key in job:
                 value[key] = job[key]

@@ -218,7 +218,7 @@ def add_queue_errors(client, items, printer_id):
         if row['id'].startswith('run-'):
             logs[row['id']] = row
 
-    latest = {}
+    by_log, by_archive = {}, {}
     for entry in queue:
         if not isinstance(entry, dict) or entry.get('printer_id', printer_id) != printer_id:
             continue
@@ -239,21 +239,20 @@ def add_queue_errors(client, items, printer_id):
             row = archives.get(aid)
         if not row or row['failure_reason'] or row['status'] not in ('failed', 'archived', 'cancelled', 'unresolved'):
             continue
-        # Bambuddy queue IDs increase with insertion, independent of response order.
-        qid = entry.get('id')
-        rank = qid if type(qid) is int else 0
-        if rank > latest.get(row['id'], (-1, None))[0]:
-            latest[row['id']] = (rank, message)
+        candidates = by_log if log_ids else by_archive
+        candidates.setdefault(row['id'], set()).add(message)
     for row in items:
-        if row['id'] in latest:
-            row['failure_reason'] = latest[row['id']][1]
+        # Queue order cannot disambiguate retries. Use only the strongest evidence.
+        messages = by_log.get(row['id']) or by_archive.get(row['id'])
+        if messages and len(messages) == 1:
+            row['failure_reason'] = next(iter(messages))
 
 
 def normalize(archive, run, jobs):
     source = run or archive
-    reason = clean_reason(source.get('failure_reason'))
+    reason = None
     if source.get('status') != 'completed':
-        reason = (reason or clean_reason(archive.get('failure_reason'))
+        reason = (clean_reason(source.get('failure_reason')) or clean_reason(archive.get('failure_reason'))
                   or clean_reason(source.get('error_message')) or clean_reason(archive.get('error_message')))
     raw = ((archive.get('extra_data') or {}).get('_print_data') or {}).get('raw_data') or {}
     design_id = str(raw.get('design_id') or '')

@@ -280,7 +280,7 @@ def test_queue_errors_exact_ids_only():
     client = Mock()
     client.get.return_value = [
         dict(id=49, archive_id=44, error_message=' nozzle mismatch '),
-        dict(id=40, archive_id=44, error_message='old'),
+        dict(id=40, archive_id=44, error_message='nozzle mismatch'),
         dict(id=50, print_log_id=45, error_message='[0500-0200-0003-000A]'),
         dict(id=51, archive_id=46, error_message='completed'),
         dict(id=52, archive_id=47, error_message='ambiguous'),
@@ -292,3 +292,24 @@ def test_queue_errors_exact_ids_only():
         'archive-46': None, 'run-48': None}
     archived = next(r for r in rows if r['id'] == 'archive-44')
     assert archived['status'] == 'archived' and not archived['is_print_event']
+
+
+@pytest.mark.parametrize('key', ['print_log_id', 'log_id', None])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_queue_specificity_and_conflicting_messages(key, reverse):
+    rows = history.combine([], [dict(id=2, archive_id=1, status='failed')], [])
+    client = Mock()
+    queue = [dict(id=9, archive_id=1, error_message='archive'),
+             dict(id=4, archive_id=1, error_message='other')]
+    if key:
+        queue[1][key] = 2
+    client.get.return_value = queue[::-1] if reverse else queue
+    history.add_queue_errors(client, rows, 1)
+    assert rows[0]['failure_reason'] == ('other' if key else None)
+
+
+def test_completed_sources_ignore_stale_errors():
+    a = archive(failure_reason='old', error_message='old')
+    run = dict(id=2, archive_id=1, status='completed', failure_reason='old', error_message='old')
+    assert history.normalize(a, None, [])['failure_reason'] is None
+    assert history.normalize(a, run, [])['failure_reason'] is None

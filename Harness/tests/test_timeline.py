@@ -432,6 +432,11 @@ def test_fresh_job_follows_real_entry_and_rechecks_preview(project,monkeypatch):
     with pytest.raises(core.WorkflowError,match='explicit print confirmation'):
         core.approve('P001',jid,'仅确认配色',True)
     fingerprint=core.job_fingerprint(project,jd,record)
+    legacy = {k: v for k, v in record.items() if k not in ('requested_nozzle_volume_type', 'nozzle_volume_types')}
+    assert core.job_fingerprint(project, jd, legacy) == fingerprint
+    for types in (['Standard'], ['Standard', 'Standard'], ['Standard', 'High Flow']):
+        job = dict(legacy, nozzle_volume_types=types)
+        assert (core.job_fingerprint(project, jd, job) == fingerprint) == ('High Flow' not in types)
     core.write_json(core.ROOT/'Runtime/config.json',{'printer_id':8})
     with pytest.raises(core.WorkflowError,match='Target printer changed'):
         core.job_fingerprint(project,jd,record)

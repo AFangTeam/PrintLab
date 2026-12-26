@@ -77,6 +77,8 @@ def test_bambu_grouped_standard_temperatures_use_one_variant_per_filament(monkey
                     filament_extruder_variant=['Direct Drive Standard', 'Direct Drive High Flow',
                                                 'Direct Drive E3D High Flow', 'Bowden Standard',
                                                 'Bowden High Flow', 'Bowden E3D High Flow']*2,
+                    filament_map=['1', '1'], physical_extruder_map=['0', '1'],
+                    extruder_type=['Direct Drive', 'Direct Drive'],
                     nozzle_volume_type=['Standard', 'Standard'],
                     nozzle_temperature_initial_layer=[245]*12,
                     nozzle_temperature=[245, 250, 250, 250, 250, 250,
@@ -188,3 +190,26 @@ def test_plate_mapping_disagreement_is_rejected(tmp_path, studio_profiles, overr
     path = startup_sample(tmp_path / 'mismatch.zip', custom=True, **overrides)
     with pytest.raises(core.WorkflowError, match=reason):
         slicer_guard.assert_safe_archive(path)
+
+
+@pytest.mark.parametrize('types', [['High Flow'], ['Standard', 'Standard'], ['Standard', 'High Flow']])
+def test_grouped_temperatures_require_mapping_except_single_standard(monkeypatch, types):
+    templates, settings = synthetic()
+    monkeypatch.setattr(slicer_guard, 'official_templates', lambda: templates)
+    settings.update(filament_extruder_variant=['Direct Drive Standard', 'Direct Drive High Flow'],
+                    nozzle_temperature_initial_layer=[245, 250], nozzle_temperature=[245, 250],
+                    nozzle_volume_type=['Standard'])
+    gcode = 'M620 S0A\nT0\nM621 S0A\nM109 S245\n; CHANGE_LAYER\nG1 E1'
+    assert slicer_guard.audit(gcode, settings)['ok']
+    settings['nozzle_volume_type'] = types
+    assert not slicer_guard.audit(gcode, settings)['ok']
+
+
+@pytest.mark.parametrize('types', [['Unknown'], [], None, 'Standard', ['Standard', 'Unknown']])
+def test_compact_temperatures_validate_declared_nozzle_types(monkeypatch, types):
+    templates, settings = synthetic()
+    monkeypatch.setattr(slicer_guard, 'official_templates', lambda: templates)
+    gcode = 'M620 S0A\nT0\nM621 S0A\nM109 S245\n; CHANGE_LAYER\nG1 E1'
+    assert slicer_guard.audit(gcode, settings)['ok']
+    settings['nozzle_volume_type'] = types
+    assert not slicer_guard.audit(gcode, settings)['ok']

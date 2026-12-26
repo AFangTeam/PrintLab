@@ -58,21 +58,25 @@ def selected_temperature(settings, field, slot, count):
     raw = settings.get(field)
     if not isinstance(raw, list) or count < 1:
         return None
+    nozzle_types = settings.get('nozzle_volume_type')
+    if 'nozzle_volume_type' in settings and (
+            not isinstance(nozzle_types, list) or not nozzle_types
+            or any(not isinstance(v, str) or v not in NOZZLE_VOLUME_TYPES for v in nozzle_types)):
+        return None
     if len(raw) == count:
         index = slot
     elif len(raw) % count == 0:
         variants = settings.get('filament_extruder_variant')
-        nozzle_types = settings.get('nozzle_volume_type')
-        if (not isinstance(variants, list) or len(variants) != len(raw)
-                or not isinstance(nozzle_types, list) or not nozzle_types
-                or any(not isinstance(v, str) or v not in NOZZLE_VOLUME_TYPES for v in nozzle_types)):
+        if not nozzle_types or not isinstance(variants, list) or len(variants) != len(raw):
             return None
         group_size = len(raw) // count
         group_start = slot * group_size
         # filament_map is 1-based logical extruder selection; extruder_type and
         # nozzle_volume_type are in that logical order, not firmware order.
         mapping, extruders = settings.get('filament_map'), settings.get('extruder_type')
-        if mapping is not None or extruders is not None:
+        if 'filament_map' in settings or 'extruder_type' in settings:
+            if not isinstance(mapping, list) or not isinstance(extruders, list):
+                return None
             try:
                 logical = int(mapping[slot]) - 1
                 if logical < 0 or str(logical + 1) != str(mapping[slot]):
@@ -80,8 +84,10 @@ def selected_temperature(settings, field, slot, count):
                 variant = extruders[logical] + ' ' + nozzle_types[logical]
             except (IndexError, TypeError, ValueError):
                 return None
-        else:
+        elif nozzle_types == ['Standard']:
             variant = 'Direct Drive Standard'  # legacy single-nozzle archives
+        else:
+            return None
         matches = [group_start + offset for offset, name in enumerate(variants[group_start:group_start+group_size])
                    if name == variant]
         if len(matches) != 1:
