@@ -259,6 +259,7 @@
   "打印记录筛选": "Print history filters",
   "全部记录": "All records",
   "工作台项目": "PrintLab projects",
+  "失败原因：{0}": "Failure reason: {0}",
   "失败 / 待核对": "Failed / Unverified",
   "搜索打印历史": "Search print history",
   "搜索模型、项目或档案编号": "Search model, project, or archive ID",

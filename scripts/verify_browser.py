@@ -272,6 +272,21 @@ def main():
                 page.reload()
                 expect(page.locator('nav')).to_contain_text('打印机')
                 checked = ['printer', 'about', 'license']
+                page.route('**/api/history', lambda route: route.fulfill(json={'items': [
+                    rows[0], dict(rows[1], status='archived', is_print_event=False, failure_reason='Nozzle mismatch')]}))
+                page.goto(base + '/#/printer?view=history')
+                expect(page.locator('.history-record')).to_have_count(2)
+                expect(page.locator('.history-failure')).to_have_count(1)
+                expect(page.locator('.history-failure')).to_have_text('失败原因：Nozzle mismatch')
+                page.get_by_role('button', name='失败 / 待核对').click()
+                expect(page.locator('.history-record')).to_have_count(1)
+                search = page.get_by_label('搜索打印历史')
+                search.fill('unknown code')
+                expect(page.locator('.history-record')).to_have_count(0)
+                search.fill('NOZZLE')
+                expect(page.locator('.history-record')).to_have_count(1)
+                page.unroute('**/api/history')
+                checked.append('history')
                 for route in ('models', 'projects', 'favorites', 'materials'):
                     page.locator(f'nav a[href="#/{route}"]').click()
                     expect(page.locator('main')).not_to_be_empty()

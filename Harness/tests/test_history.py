@@ -246,3 +246,117 @@ def test_history_preview_priority(tmp_path, monkeypatch):
         1: 'sliced_plate', 2: 'reference_model', 3: 'archive_thumbnail'}
     assert saved.call_args_list == [call({}, rows[1]), call({}, rows[2])]
     client.http.get.assert_called_once_with('archives/3/thumbnail')
+
+
+def test_normalize_keeps_failure_reason_and_discards_stale_completed_errors():
+    a = dict(archive(), status='failed', failure_reason='  archive reason ', error_message='archive fallback')
+    run = dict(id=45, archive_id=1, status='failed', failure_reason='  run\n reason  ', error_message='run fallback')
+    assert history.normalize(a, run, [])['failure_reason'] == 'run reason'
+    run['failure_reason'] = '   '
+    assert history.normalize(a, run, [])['failure_reason'] == 'archive reason'
+    a['failure_reason'] = ['not', 'text']
+    assert history.normalize(a, run, [])['failure_reason'] == 'run fallback'
+    run['error_message'] = 'run fallback'
+    a['error_message'] = 'archive fallback'
+    assert history.normalize(a, run, [])['failure_reason'] == 'run fallback'
+    assert history.normalize(a, dict(run, status='completed'), [])['failure_reason'] is None
+    assert history.normalize(dict(a, status='completed'), None, [])['failure_reason'] is None
+    a['failure_reason'] = 'archived reason'
+    assert history.normalize(dict(a, status='archived'), None, [])['failure_reason'] == 'archived reason'
+    assert history.normalize(archive(2), None, [])['failure_reason'] is None
+    long_reason = 'x' * 1500
+    assert len(history.normalize(dict(archive(3), status='failed', failure_reason=long_reason), None, [])['failure_reason']) == 1024
+
+
+def test_history_queue_failure_never_breaks_sync(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    cases = [
+        None,
+        {},
+        httpx.TimeoutException('timeout'),
+        PermissionError('denied'),
+        httpx.HTTPStatusError('missing', request=httpx.Request('GET', 'https://example.org'),
+                              response=httpx.Response(404)),
+        [dict(id=51, print_name='模型', error_message='same title'),
+         dict(archive_id=True, error_message='invalid id')],
+    ]
+    for queue in cases:
+        client = Mock()
+        client.get.side_effect = [[dict(archive(), status='archived')], [], queue]
+        data = history.view(force=True, client_factory=lambda: client)
+        assert data['state'] == 'current'
+        assert data['items'][0]['failure_reason'] is None
+        assert client.get.call_args_list[-1] == call('queue/')
+
+
+def test_queue_errors_match_exact_ids_only():
+    rows = history.combine(
+        [dict(archive(44), status='archived', started_at=None), archive(46)],
+        [dict(id=45, archive_id=47, status='failed'),
+         dict(id=48, archive_id=47, status='failed')], [])
+    client = Mock()
+    client.get.return_value = [
+        dict(id=49, archive_id=44, error_message=' nozzle mismatch '),
+        dict(id=40, archive_id=44, error_message='nozzle mismatch'),
+        dict(id=50, print_log_id=45, error_message='[0500-0200-0003-000A]'),
+        dict(id=51, archive_id=46, error_message='completed stale'),
+        dict(id=52, archive_id=47, error_message='ambiguous archive'),
+        dict(id=53, log_id=48, archive_id=44, error_message='conflicting archive'),
+        dict(id=54, printer_id=2, archive_id=44, error_message='other printer'),
+    ]
+    history.add_queue_errors(client, rows, 1)
+    assert {r['id']: r['failure_reason'] for r in rows} == {
+        'archive-44': 'nozzle mismatch',
+        'run-45': '[0500-0200-0003-000A]',
+        'archive-46': None,
+        'run-48': None,
+    }
+    archived = next(r for r in rows if r['id'] == 'archive-44')
+    assert archived['status'] == 'archived' and archived['is_print_event'] is False
+
+
+@pytest.mark.parametrize('key', ['print_log_id', 'log_id', None])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_queue_error_specificity_and_conflicts(key, reverse):
+    rows = history.combine([], [dict(id=2, archive_id=1, status='failed')], [])
+    client = Mock()
+    queue = [dict(id=9, archive_id=1, error_message='archive'),
+             dict(id=4, archive_id=1, error_message='other')]
+    if key:
+        queue[1][key] = 2
+    client.get.return_value = queue[::-1] if reverse else queue
+    history.add_queue_errors(client, rows, 1)
+    assert rows[0]['failure_reason'] == ('other' if key else None)
+
+
+def test_queue_errors_keep_stronger_existing_reason_and_reject_invalid_links():
+    rows = history.combine([], [dict(id=2, archive_id=1, status='failed', failure_reason='recorded'),
+                                dict(id=3, archive_id=1, status='failed')], [])
+    client = Mock()
+    client.get.return_value = [
+        dict(id=7, print_log_id=2, error_message='queue should not overwrite'),
+        dict(id=8, print_log_id=3, log_id=4, error_message='conflicting log ids'),
+        dict(id=9, print_log_id=True, error_message='invalid log id'),
+        dict(id=10, archive_id=0, error_message='invalid archive id'),
+    ]
+    history.add_queue_errors(client, rows, 1)
+    assert {r['id']: r['failure_reason'] for r in rows} == {
+        'run-2': 'recorded',
+        'run-3': None,
+    }
+
+
+def test_history_view_attaches_unique_queue_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    client = Mock()
+    client.get.side_effect = [
+        [dict(archive(44), status='archived', started_at=None)],
+        [],
+        [dict(id=49, archive_id=44, printer_id=1,
+              error_message='File sliced for a 0.4mm nozzle, but the printer has 0.6mm installed.')],
+    ]
+    data = history.view(force=True, client_factory=lambda: client)
+    assert data['items'][0]['failure_reason'] == (
+        'File sliced for a 0.4mm nozzle, but the printer has 0.6mm installed.')
