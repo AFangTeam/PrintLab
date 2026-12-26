@@ -395,13 +395,20 @@ def simulate_slice(p,monkeypatch,nozzle_volume_type=None,output_nozzle=None,**op
                               bed_type='Textured PEI Plate',mapping=mapping,nozzle_volume_type=nozzle_volume_type)
 
 
-def test_high_flow_slice_request_is_passed_and_recorded(project, monkeypatch):
+@pytest.mark.parametrize("flow", ["Standard", "High Flow", "TPU High Flow", "TPU285", "E3D High Flow"])
+def test_flow_slice_request_is_passed_and_recorded(project, monkeypatch, flow):
     variant()
     prepared = prepare(project, 'v003')
-    record = simulate_slice(project, monkeypatch, nozzle_volume_type='High Flow', output_nozzle=['High Flow'])
+    record = simulate_slice(project, monkeypatch, nozzle_volume_type=flow, output_nozzle=[flow])
     assert record['id'] == prepared['job_id']
-    assert record['requested_nozzle_volume_type'] == 'High Flow'
-    assert record['nozzle_volume_types'] == ['High Flow']
+    assert record['requested_nozzle_volume_type'] == flow
+    assert record['nozzle_volume_types'] == [flow]
+    jd = core.job_path('P001', record['id'])
+    legacy = {k: v for k, v in record.items() if k not in ('requested_nozzle_volume_type', 'nozzle_volume_types')}
+    baseline = core.job_fingerprint(project, jd, legacy)
+    assert (core.job_fingerprint(project, jd, record) == baseline) == (flow == 'Standard')
+    default = dict(legacy, requested_nozzle_volume_type=None, nozzle_volume_types=['Standard'])
+    assert core.job_fingerprint(project, jd, default) == baseline
     mismatch = {'printer_id': 7, 'mapping': {}, 'requested_bed_type': 'Textured PEI Plate',
                 'curr_bed_type': 'Textured PEI Plate', 'sliced_printer_model': 'Bambu Lab A1',
                 'requested_nozzle_volume_type': 'High Flow', 'nozzle_volume_types': ['Standard']}
@@ -733,3 +740,10 @@ def test_wrong_revision_manifest_never_produces_a_preview(project):
     assert first['model_url'] is None and first['cover_url'] is None and not first['can_prepare']
     with pytest.raises(core.WorkflowError):
         prepare(project,'v001')
+
+
+def test_invalid_nozzle_volume_rejected(project, monkeypatch):
+    variant()
+    prepare(project, 'v003')
+    with pytest.raises(core.WorkflowError, match='Unsupported nozzle volume type'):
+        simulate_slice(project, monkeypatch, nozzle_volume_type='Turbo')
