@@ -51,5 +51,20 @@ def test_machine_template_integrity_and_unambiguous_nozzle_choice(profiles):
     assert machine_profiles.model_id('Bambu Lab X1 Carbon') == machine_profiles.model_id('X1C')
 
 
+@pytest.mark.parametrize('model', ['P2S', 'Bambu Lab P2S', 'p2s'])
+def test_p2s_is_a_supported_single_nozzle_model(model):
+    assert machine_profiles.model_id(model) == 'P2S'
+    assert machine_profiles.single_nozzle_model(model)
+
+
+def test_p2s_profile_uses_the_generic_official_template_check(profiles):
+    core.write_json(profiles / 'Bambu Lab P2S 0.4 nozzle.json', {
+        'name': 'Bambu Lab P2S 0.4 nozzle', 'instantiation': 'true',
+        'inherits': 'base', 'printer_model': 'Bambu Lab P2S'})
+    resolved = machine_profiles.read('Bambu Lab P2S 0.4 nozzle')
+    assert not slicer_guard.template_issues(resolved['settings'])
+    assert machine_profiles.for_settings(resolved['settings'])['name'] == 'Bambu Lab P2S 0.4 nozzle'
+
+
 def test_unknown_machine_does_not_fall_back_to_x2d():
     assert slicer_guard.template_issues({}) == ['Machine profile must identify its target printer model']

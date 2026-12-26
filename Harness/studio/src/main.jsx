@@ -1219,7 +1219,7 @@ function App() {
             {(!!r.state || !home) && (
               <a className="live-link" href="#/printer">
                 <i className="signal" />
-                X2D ·{' '}
+                {r.model || 'X2D'} ·{' '}
                 {monitor.live && r.state === 'AWAITING_PLATE_CLEAR'
                   ? tr("打印完成 · 等待清板")
                   : labelFor(monitor)}

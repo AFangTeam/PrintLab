@@ -132,7 +132,7 @@ Windows 的工具路径、验证命令和官方 Studio 交接见 [Windows 指南
 
 ## 支持范围
 
-v0.4.3 新增只读 `dispatch-plan`，先判断机型和供料方式，再建议所需权限。已适配的 A1、A1 mini、P1S、X1 Carbon AMS 组合优先评估 Bambuddy 队列，Mac 与 Windows 共用该通道；真实设备接收仍需现场验证。用户拒绝权限、需要保留云功能或本版未适配时，走官方 Studio 后备，必要时交接人工发送。**A1 无 AMS / Ext 的 PrintLab 自动发送尚未适配。** 发送结果未知时先对账，不能换通道重发。
+v0.4.3 新增只读 `dispatch-plan`，先判断机型和供料方式，再建议所需权限。已适配的 A1、A1 mini、P1S、P2S、X1 Carbon AMS 组合优先评估 Bambuddy 队列，Mac 与 Windows 共用该通道；真实设备接收仍需现场验证。用户拒绝权限、需要保留云功能或本版未适配时，走官方 Studio 后备，必要时交接人工发送。**A1 无 AMS / Ext 的 PrintLab 自动发送尚未适配。** 发送结果未知时先对账，不能换通道重发。
 
 Mac 使用 macOS 14+，推荐 Apple Silicon。Windows 提供原生 PowerShell 安装、命令行与浏览器工作台。通用工作台可独立启动，设备状态与历史依赖单独安装的 Bambuddy。Mac 自动发送助手对应 **X2D、中文 Bambu Studio 02.08.02.61、0.4 mm、单主料 AMS、左主喷嘴、纹理 PEI 单盘**。其他机型、软件版本和多材料路线需要 Codex 按现场情况核对，详见 [兼容性与打印](docs/PRINTING.md)。
 

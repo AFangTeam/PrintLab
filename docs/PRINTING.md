@@ -2,13 +2,13 @@
 
 ## 首版的设备适配
 
-PrintLab 工作台可在未连接设备时启动。接入 Bambuddy 后提供状态、材料与打印历史。本候选版已扩展官方模板解析与离线切片检查，A1、A1 mini、P1S、X1 Carbon 的 0.4 mm PLA 官方切片与独立文件检查已在 Mac 执行通过。相应硬件发送仍待现场验证。
+PrintLab 工作台可在未连接设备时启动。接入 Bambuddy 后提供状态、材料与打印历史。本候选版已扩展官方模板解析与离线切片检查，A1、A1 mini、P1S、P2S、X1 Carbon 的 0.4 mm PLA 官方切片与独立文件检查已在 Mac 执行通过。相应硬件发送仍待现场验证。
 
 | 路线 | 当前范围 |
 | --- | --- |
 | 官方 Studio，由 Codex 操作界面 | Agent 打开具体切片包，核对机型、板型、材料与发送选项，使用 PrintLab 的批准与单次预约记录，点击一次发送后读回设备。需要当前 Codex 具备桌面控制能力。 |
 | 工作台按钮调用本机发送助手 | 中文 Studio 02.08.02.61、X2D、0.4 mm、单主料 PLA/PETG、AMS 左主喷嘴、纹理 PEI、单盘。需要 macOS 14+、用户登录且桌面解锁、辅助功能与屏幕读取权限。 |
-| 工作台按钮调用 Bambuddy 队列 | Mac/Windows 共用 HTTP 发送代码，当前接入 A1、A1 mini、P1S、X1 Carbon 的 AMS 路线。需绑定 `bambuddy_queue`、读回正确机型、可用存储卡、IDLE 与具体材料；文件、排队、启动及异常对账使用原任务记录。软件模拟已通过，实际设备接受与首层待现场验证。 |
+| 工作台按钮调用 Bambuddy 队列 | Mac/Windows 共用 HTTP 发送代码，当前接入 A1、A1 mini、P1S、P2S、X1 Carbon 的 AMS 路线。需绑定 `bambuddy_queue`、读回正确机型、可用存储卡、IDLE 与具体材料；文件、排队、启动及异常对账使用原任务记录。软件模拟已通过，实际设备接受与首层待现场验证。 |
 | 历史原生 MCP 发送 | 发布首版未提供可执行客户端。来源和独立安装边界见 DEPENDENCIES.md。 |
 
 **A1 无 AMS / Ext 外挂：** v0.4.2 的通用 Mac 窗口助手支持读取、恢复、打开切片及发送准备页；最终自动发送仍不属于 X2D 适配器或 Bambuddy AMS 队列的支持范围。按 [窗口控制说明](STUDIO_COMPUTER_USE.md) 接续。不能伪造 AMS 映射或打印回执。

@@ -57,7 +57,7 @@ def main():
             result = verify_probe(root, executable, profiles, output)
             matrix = []
             for model, process, filament in [('A1', 'A1', 'A1'), ('A1 mini', 'A1M', 'A1M'),
-                    ('P1S', 'X1C', 'P1S 0.4 nozzle'), ('X1 Carbon', 'X1C', 'X1C')]:
+                    ('P1S', 'X1C', 'P1S 0.4 nozzle'), ('P2S', 'P2S', 'P2S'), ('X1 Carbon', 'X1C', 'X1C')]:
                 directory = root / model.replace(' ', '-')
                 evidence = output / 'studio-machine-matrix' / model.replace(' ', '-')
                 directory.mkdir()

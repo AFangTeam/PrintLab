@@ -60,6 +60,12 @@ test('navigation, safety checks and static translation calls', () => {
   }
 });
 
+test('live status link shows the reported printer model, not a fixed X2D label', () => {
+  const source = read('main.jsx');
+  assert.doesNotMatch(source, /\bX2D ·/);
+  assert.match(source, /\br\.model \|\| 'X2D'/);
+});
+
 test('manual choice overrides workspace, workspace overrides browser without persistence', async () => {
   const values = new Map();
   globalThis.localStorage = {getItem:key=>values.get(key), setItem:(key,value)=>values.set(key,value)};

@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / 'Harness'))
 from resolve_bambu_profiles import write_candidate
 
 MACHINES = [('A1', 'A1', 'A1'), ('A1 mini', 'A1M', 'A1M'),
-            ('P1S', 'X1C', 'P1S 0.4 nozzle'), ('X1 Carbon', 'X1C', 'X1C')]
+            ('P1S', 'X1C', 'P1S 0.4 nozzle'), ('P2S', 'P2S', 'P2S'), ('X1 Carbon', 'X1C', 'X1C')]
 
 
 def main():
