@@ -9,7 +9,7 @@ const credits = [
 ].map(([name, license]) => ({name, license}));
 
 export function useSettingsInfo(open) {
-  const [info, setInfo] = useState({version:'1.0.0'});
+  const [info, setInfo] = useState({version:'1.1.0'});
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();

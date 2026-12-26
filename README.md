@@ -6,6 +6,14 @@ Turn an idea into something you can hold.
 
 ![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
 
+## What's new in v1.1.0
+
+- The printer header shows the reported model. P2S profiles now support offline slicing, and `--nozzle-volume-type` checks the selected variant, including High Flow, against the slice.
+- Add `--stage-only` to a Bambuddy queue submission to leave the job pending for manual start. The default submission flow is unchanged.
+- Search Print History by failure reason or use **Failed / Unverified**. Queue errors appear only when an ID identifies the record.
+
+Thanks to @netflash for #18, #20, #19 and the report in #23. P2S evidence comes from community feedback and offline Studio CLI checks. AFangTeam has not tested P2S, High Flow or manual staging on physical hardware.
+
 ## What's new in v1.0
 
 - **Five views and one settings drawer.** The obsidian dark and frost light themes share a 96 px rail. Printer, Models, Projects, Favorites and Materials replace overlapping galleries. Open Settings below them or press **+** to start an idea.

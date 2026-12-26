@@ -1,4 +1,4 @@
-# PrintLab workbench 1.0.1
+# PrintLab workbench 1.1.0
 
 Run the repository setup first. Use `npm ci`, `npm run build` and `npm run dev` in this directory for development. Vite proxies `/api` to the local FastAPI server on port 8018. Use the repository start script for normal use.
 

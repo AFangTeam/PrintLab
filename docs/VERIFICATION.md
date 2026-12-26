@@ -2,7 +2,7 @@
 
 ## P2S machine support
 
-2026-12-25: P2S 0.4 mm, PLA and Textured PEI completed offline editable-project export, official Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. P2S official machine, process and filament profiles were also confirmed present in the pinned Studio v02.08.02.61 release used by the installation verifier. The offline matrix scripts include P2S. No printer was contacted; Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.
+Community report (2026-12-25), not an AFangTeam hardware test: P2S 0.4 mm, PLA and Textured PEI completed offline editable-project export, official Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. P2S official machine, process and filament profiles were also confirmed present in the pinned Studio v02.08.02.61 release used by the installation verifier. The offline matrix scripts include P2S. No printer was contacted; Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.
 
 ## v0.5.0 workbench project deletion
 

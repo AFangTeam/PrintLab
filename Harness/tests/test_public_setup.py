@@ -307,3 +307,19 @@ def test_gui_sender_never_switches_to_a_different_studio_installation(tmp_path, 
         studio_bridge.send_approved('P1', 'J1', execute=True)
     with pytest.raises(core.WorkflowError, match='安装路径'):
         studio_bridge._dispatch_impl('P1', 'J1', {})
+
+
+def test_release_versions_match():
+    import json
+    import plistlib
+    from printlab import __version__
+
+    assert __version__ == '1.1.0'
+    harness = SOURCE / 'Harness'
+    assert f'version = "{__version__}"' in (harness / 'pyproject.toml').read_text()
+    assert plistlib.loads((harness / 'macos/Info.plist').read_bytes())['CFBundleShortVersionString'] == __version__
+    for name in ('package.json', 'package-lock.json'):
+        package = json.loads((harness / 'studio' / name).read_text())
+        assert package['version'] == __version__
+        if 'packages' in package:
+            assert package['packages']['']['version'] == __version__

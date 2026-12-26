@@ -6,6 +6,14 @@
 
 ![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
 
+## v1.1.0 更新亮点
+
+- 顶栏显示设备上报的实际型号。新增 P2S 离线切片支持，可用 `--nozzle-volume-type` 核对切片中的喷嘴流量类型，包括高流量喷嘴。
+- 提交到 Bambuddy 队列时加上 `--stage-only`，任务会留在队列中等待手动启动。默认提交流程不变。
+- 打印记录可按失败原因搜索，也可用「失败 / 待核对」筛选。只有 ID 能唯一对应记录时，才会补充队列错误。
+
+感谢 @netflash 贡献 #18、#20、#19 并反馈 #23。P2S 的验证依据来自社区反馈和 Studio 命令行离线切片。AFangTeam 尚未实机验证 P2S、高流量喷嘴和手动启动模式。
+
 ## v1.0 更新亮点
 
 - **五个常用页面，一个设置抽屉。** 黑曜石深色和冷霜浅色共用 96 px 图标栏。打印机、模型、项目、收藏、耗材各有入口，合并了重复的图册。点 **+** 就能记下新想法。

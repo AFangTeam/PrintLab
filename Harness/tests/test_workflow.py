@@ -493,3 +493,13 @@ def test_new_project_initializes_handoff_pointer(workspace):
     p, _ = workspace
     assert core.read_json(p / "project.json")["latest_session"] == "Sessions/handoff.md"
     assert any(x.endswith("Sessions/handoff.md") for x in core.context("P001")["loaded"])
+
+
+@pytest.mark.parametrize("state", ["pending", "printing"])
+def test_stage_only_busy_queue_blocks_before_upload(workspace, state):
+    approve(workspace)
+    client = SimulatedBambuddy()
+    client.item = {"id": 98, "status": state}
+    with pytest.raises(core.WorkflowError, match="pending or printing"):
+        bambuddy.submit("P001", "Jtest", True, client_factory=lambda **kw: client, stage_only=True)
+    assert not client.writes

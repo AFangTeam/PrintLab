@@ -64,7 +64,7 @@ final class PrintLabDelegate: NSObject, NSApplicationDelegate, WKNavigationDeleg
     }
 
     @objc private func about() {
-        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"PrintLab",.applicationVersion:String(describing: "1.0.1" as StaticString),.credits:NSAttributedString(string:"Copyright (c) 2026 AFangTeam / 阿方 (Eric)\nPolyForm Noncommercial License 1.0.0\nhttps://github.com/AFangTeam/PrintLab")])
+        NSApp.orderFrontStandardAboutPanel(options:[.applicationName:"PrintLab",.applicationVersion:String(describing: "1.1.0" as StaticString),.credits:NSAttributedString(string:"Copyright (c) 2026 AFangTeam / 阿方 (Eric)\nPolyForm Noncommercial License 1.0.0\nhttps://github.com/AFangTeam/PrintLab")])
     }
     @objc private func goToSection(_ item:NSMenuItem) {
         guard let section=item.representedObject as? String else{return}
