@@ -184,6 +184,8 @@ def parser():
     s.add_argument("--revision")
     s.add_argument("--mapping-json", default="{}")
     s.add_argument("--bed-type", help="Exact physically verified Bambu Studio plate type; omitted slices are trial-only")
+    s.add_argument("--nozzle-volume-type", choices=["Standard", "High Flow", "TPU High Flow", "TPU285", "E3D High Flow"],
+                   help="Active nozzle flow variant to select in Bambu Studio")
     s.add_argument("--input-3mf", help="Manifest-bound current Exports/revision geometry-only 3MF with explicit object filament assignment")
     s.add_argument("--preserve-layout", action="store_true", help="Keep the reviewed controlled 3MF placement; verify every build object remains on this plate")
     i = sub.add_parser("inspect-slice")
@@ -437,7 +439,7 @@ def main(argv=None):
             mapping = json.loads(a.mapping_json)
             if not isinstance(mapping, dict):
                 raise core.WorkflowError("Mapping JSON must be an object")
-            result = core.slice_project(a.project, a.machine, a.process, a.filament, a.revision, mapping=mapping, bed_type=a.bed_type, input_3mf=a.input_3mf, preserve_layout=a.preserve_layout)
+            result = core.slice_project(a.project, a.machine, a.process, a.filament, a.revision, mapping=mapping, bed_type=a.bed_type, input_3mf=a.input_3mf, preserve_layout=a.preserve_layout, nozzle_volume_type=a.nozzle_volume_type)
         elif a.command == "inspect-slice":
             result = core.inspect_slice(a.project, a.job, a.refresh)
         elif a.command == "approve":

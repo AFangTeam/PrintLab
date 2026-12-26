@@ -9,6 +9,7 @@ from . import core, platforms
 
 FIELDS = ('machine_start_gcode', 'machine_end_gcode', 'change_filament_gcode',
           'layer_change_gcode', 'time_lapse_gcode')
+NOZZLE_VOLUME_TYPES = frozenset({'Standard', 'High Flow', 'TPU High Flow', 'TPU285', 'E3D High Flow'})
 OFFICIAL_MACHINE = None  # Optional override for isolated verification fixtures.
 
 
@@ -46,13 +47,13 @@ def commands(gcode):
 
 
 def selected_temperature(settings, field, slot, count):
-    """Read the active Standard variant from Bambu's per-filament arrays.
+    """Read the active nozzle variant from Bambu's per-filament arrays.
 
-    Bambu Studio 02.08.02.61 serializes each filament's six nozzle variants
-    consecutively in project_settings. Indexing the second array element as
-    filament 2 reads an unused variant of filament 1 instead. For a compact
-    one-value-per-filament archive, preserve the original direct indexing.
-    Unknown variant layouts remain rejected by the caller.
+    Bambu Studio serializes each filament's nozzle variants consecutively in
+    project_settings. Indexing the second array element as filament 2 reads an
+    unused variant of filament 1 instead. For a compact one-value-per-filament
+    archive, preserve the original direct indexing. Unknown variants remain
+    rejected by the caller.
     """
     raw = settings.get(field)
     if not isinstance(raw, list) or count < 1:
@@ -64,7 +65,7 @@ def selected_temperature(settings, field, slot, count):
         nozzle_types = settings.get('nozzle_volume_type')
         if (not isinstance(variants, list) or len(variants) != len(raw)
                 or not isinstance(nozzle_types, list) or not nozzle_types
-                or any(v != 'Standard' for v in nozzle_types)):
+                or any(not isinstance(v, str) or v not in NOZZLE_VOLUME_TYPES for v in nozzle_types)):
             return None
         group_size = len(raw) // count
         group_start = slot * group_size
