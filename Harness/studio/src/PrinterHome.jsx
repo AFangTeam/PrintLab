@@ -247,7 +247,7 @@ export default function PrinterHome({theme,m,count,onDiagnose}){
 
         </div>
         {alerts.length>0&&<section className="monitor-alerts" role="alert">
-          {alerts.map((alert,i)=><div key={i}><CircleAlert size={15}/>{alert.message} {alert.code}</div>)}
+          {alerts.map((alert,i)=><div key={i}><CircleAlert size={15}/>{tr(alert.message)} {alert.code}</div>)}
         </section>}
         {camera?<CameraView key={r.run_id||r.task}/>:
           <Suspense fallback={<div className="cabin-message">{tr("载入视图…")}</div>}>

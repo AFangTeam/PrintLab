@@ -1182,5 +1182,8 @@
   "关于": "About",
   "排查连接": "Troubleshoot connection",
   "当前 AMS 已装料": "Loaded in AMS",
-  "未识别": "Unidentified"
+  "未识别": "Unidentified",
+  "设备告警，请检查打印机": "Printer alert — check the printer",
+  "设备报告自动换料": "Printer reported automatic filament switchover",
+  "检测到疑似炒面，请检查打印质量": "Possible spaghetti detected — check print quality"
 }
