@@ -500,3 +500,70 @@ def test_cli_submit_forwards_only_supplied_queue_flags(queue_job, monkeypatch):
     assert cli.main(['submit', queue_job['pid'], queue_job['jid'], '--execute', '--asap',
                      '--require-previous-success']) == 0
     assert captured['kwargs'] == {'asap': True, 'require_previous_success': True}
+
+
+def test_reconcile_allows_null_then_assigned_printer_without_pinned_validation(queue_job):
+    pid, jid, jd, p = queue_job['pid'], queue_job['jid'], queue_job['jd'], queue_job['p']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient()
+    bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    result = model_queue.reconcile(pid, jid, client=fake)
+    assert result['printer_id'] is None and result['job']['state'] == 'staged_awaiting_manual_start'
+    fake.items[9].update(printer_id=7, waiting_reason='awaiting_plate_clear')
+    result = model_queue.reconcile(pid, jid, client=fake)
+    assert result['printer_id'] == 7 and result['matching_task'] is True and result['fresh'] is True
+    job = core.read_json(jd / 'job.json')
+    assert job['assigned_printer_id'] == 7 and job['state'] == 'staged_awaiting_manual_start'
+    assert job['reconciliation']['printer_id'] == 7
+    assert job['reconciliation']['waiting_reason'] == 'awaiting_plate_clear'
+    obs = core.read_json(jd / 'observation.json')
+    assert obs['queue']['printer_id'] == 7 and obs['device']['current_print'] == 'Jqueue.gcode.3mf'
+    assert fake.posts == ['library/files', 'queue/']
+    for status, expected in [('printing', 'printing'), ('completed', 'awaiting_physical_review'),
+                             ('failed', 'failed'), ('cancelled', 'cancelled'), ('skipped', 'cancelled')]:
+        fake.items[9]['status'] = status
+        assert model_queue.reconcile(pid, jid, client=fake)['job']['state'] == expected
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+
+
+def test_reconcile_policy_mismatch_requires_reconciliation_and_blocks_resubmit(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient()
+    bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    fake.items[9]['manual_start'] = False
+    result = model_queue.reconcile(pid, jid, client=fake)
+    assert result['job']['state'] == 'staged_requires_reconciliation'
+    assert result['matches'] is False and 'manual_start' in result['mismatches']
+    assert core.read_json(jd / 'job.json')['receipt_conflict'] is True
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    with pytest.raises(core.WorkflowError):
+        core.retry_job(pid, jid, 'reconcile first')
+    assert fake.posts == ['library/files', 'queue/']
+
+
+def test_background_reconciles_model_queue_receipt_without_writes(queue_job):
+    pid, jid, p, jd = queue_job['pid'], queue_job['jid'], queue_job['p'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient(assign_printer=7)
+    bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake, asap=True)
+    fake.items[9]['status'] = 'printing'
+    posts = list(fake.posts)
+    outcomes = bambuddy.reconcile_active_jobs(lambda **kwargs: fake)
+    assert outcomes == [{'project_id': pid, 'job_id': jid, 'state': 'printing'}]
+    assert fake.posts == posts and fake.started == []
+    assert core.read_json(p / 'project.json')['status'] == 'printing'
+    assert core.read_json(jd / 'job.json')['reconciliation']['state'] == 'current'
+
+
+def test_legacy_pinned_queue_job_requires_fresh_slice_and_approval(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    job = core.read_json(jd / 'job.json')
+    job['printer_id'] = 7
+    core.write_json(jd / 'job.json', job)
+    with pytest.raises(core.WorkflowError, match='Legacy pinned queue'):
+        model_queue.reconcile(pid, jid, client=FakeModelClient())
+    with pytest.raises(core.WorkflowError):
+        core.job_fingerprint(queue_job['p'], jd, job)
