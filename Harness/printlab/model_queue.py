@@ -297,3 +297,279 @@ def active_printers(client, target_model):
     if not active:
         raise core.WorkflowError(f'No active Bambuddy printer matches {target_model}')
     return active
+
+
+def _override_rows(rows):
+    if not isinstance(rows, list):
+        return None
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get('slot_id')) is not int:
+            return None
+        result.append((row['slot_id'], str(row.get('type') or ''), str(row.get('color') or ''),
+                       str(row.get('tray_info_idx') or ''), row.get('force_color_match')))
+    return sorted(result)
+
+
+def _readback_mismatches(job, payload, remote):
+    if not isinstance(remote, dict):
+        return ['readback']
+    mismatches = []
+    def expect(key, expected, actual=None):
+        actual = remote.get(key) if actual is None else actual
+        if type(actual) is not type(expected) or actual != expected:
+            mismatches.append(key)
+    expect('library_file_id', payload['library_file_id'])
+    expect('target_model', job['target_model'], normalize_target_model(remote.get('target_model')))
+    expect('plate_id', payload['plate_id'])
+    expect('manual_start', payload['manual_start'])
+    expect('require_previous_success', payload['require_previous_success'])
+    expect('use_ams', True)
+    expect('skip_filament_check', False)
+    expect('gcode_injection', False)
+    expect('confirm_outcome', True)
+    if remote.get('scheduled_time') is not None:
+        mismatches.append('scheduled_time')
+    printer_id = remote.get('printer_id')
+    if printer_id is not None and (type(printer_id) is not int or printer_id < 1):
+        mismatches.append('printer_id')
+    if job.get('force_color_match'):
+        if _override_rows(remote.get('filament_overrides')) != _override_rows(payload.get('filament_overrides')):
+            mismatches.append('filament_overrides')
+    elif remote.get('filament_overrides') not in (None, []):
+        mismatches.append('filament_overrides')
+    return mismatches
+
+
+def preflight(pid, jid, job, approval, client, policy):
+    if not is_queue_job(job):
+        raise core.WorkflowError('Job is not bound to the model-targeted Bambuddy queue route')
+    if job.get('printer_id') is not None:
+        raise core.WorkflowError('Legacy pinned queue jobs require a fresh slice and approval under the model-targeted route')
+    if job.get('trial_only') or core.print_configuration_issues(job):
+        raise core.WorkflowError('Queue slice configuration is incomplete; configure then re-slice before approval')
+    if job.get('state') != 'approved':
+        raise core.WorkflowError('Job is not approved, or dispatch has already been attempted')
+    jd = core.job_path(pid, jid)
+    if (jd / 'dispatch.json').exists():
+        raise core.WorkflowError('Dispatch receipt already exists; reconcile status before another attempt')
+    expected = core.job_fingerprint(core.project_path(pid), jd, job)
+    if (not approval or approval.get('revoked') or approval.get('plate_clear') != 'delegated_to_bambuddy'
+            or approval.get('fingerprint') != expected
+            or type(approval.get('force_color_match')) is not bool
+            or approval.get('force_color_match') != job.get('force_color_match')
+            or not str(approval.get('confirmation') or '').strip()):
+        raise core.WorkflowError('Valid model-queue approval for these exact files and choices is required')
+    if policy.get('force_color_match') != job.get('force_color_match'):
+        raise core.WorkflowError('Queue policy does not match the approved force-color choice')
+    from . import slicer_guard
+    slicer_guard.assert_safe_archive(core.safe_path(jd, job['artifact']), job.get('plate', 1))
+    version = check_compatible(client)
+    printers = active_printers(client, job['target_model'])
+    advisory_result = advisory(validate_requirements(job.get('filament_requirements')), client, job['target_model'])
+    return {'bambuddy_version': version,
+            'active_printers': [{'id': p.get('id'), 'name': p.get('name'), 'model': p.get('model')} for p in printers],
+            'advisory': advisory_result}
+
+
+def submit(pid, jid, execute=False, client_factory=None, stage_only=False, *,
+           manual_start=None, asap=False, require_previous_success=None):
+    p, jd = core.project_path(pid), core.job_path(pid, jid)
+    job = core.read_json(jd / 'job.json')
+    if not is_queue_job(job):
+        raise core.WorkflowError('Job is not bound to the model-targeted Bambuddy queue route')
+    with core.lock('printer'):
+        job = core.read_json(jd / 'job.json')
+        approval = core.read_json(jd / 'approval.json', {})
+        policy = submission_policy(job, manual_start=manual_start, asap=asap,
+                                   require_previous_success=require_previous_success, stage_only=stage_only)
+        secret = core.read_json(core.ROOT / 'Runtime/private/bambuddy.json', {})
+        if not secret.get('write_api_key'):
+            raise core.WorkflowError('Bambuddy write credential is not configured; queue and file upload permission is required')
+        factory = client_factory or __import__('printlab.bambuddy', fromlist=['Client']).Client
+        client = factory(write=True)
+        try:
+            summary = preflight(pid, jid, job, approval, client, policy)
+            planned = queue_payload(job, None, policy)
+            if not execute:
+                return {'ready': True, 'executed': False, 'job_id': jid, 'transport': TRANSPORT,
+                        'target_model': job['target_model'], 'policy': policy, 'payload': planned,
+                        'advisory': summary['advisory'], 'bambuddy_version': summary['bambuddy_version'],
+                        'active_printers': summary['active_printers'],
+                        'stage_only': bool(stage_only), 'manual_start_required': policy['manual_start']}
+            receipt = {'id': __import__('uuid').uuid4().hex, 'transport': TRANSPORT, 'job_id': jid,
+                       'created_at': core.now(), 'state': 'uploading', 'target_model': job['target_model'],
+                       'fingerprint': approval['fingerprint'], 'policy': policy, 'payload': planned,
+                       'force_color_match': job['force_color_match']}
+            core.write_json(jd / 'dispatch.json', receipt)
+            job.update(state='dispatching', updated_at=core.now())
+            core.write_json(jd / 'job.json', job)
+            try:
+                with core.safe_path(jd, job['artifact']).open('rb') as handle:
+                    uploaded = client.post('library/files', files={
+                        'file': (jid + '.gcode.3mf', handle, 'application/octet-stream')})
+                file_id = uploaded.get('id') if isinstance(uploaded, dict) else None
+                if type(file_id) is not int or file_id < 1:
+                    raise core.WorkflowError('Upload response has no library file ID')
+                receipt.update(state='uploaded', library_file_id=file_id)
+                core.write_json(jd / 'dispatch.json', receipt)
+                payload = queue_payload(job, file_id, policy)
+                receipt['payload'] = payload
+                core.write_json(jd / 'dispatch.json', receipt)
+                item = client.post('queue/', json=payload)
+                queue_id = item.get('id') if isinstance(item, dict) else None
+                if type(queue_id) is not int or queue_id < 1:
+                    raise core.WorkflowError('Queue response has no queue item ID')
+                receipt.update(state='queued', queue_id=queue_id)
+                core.write_json(jd / 'dispatch.json', receipt)
+                remote = client.get(f'queue/{queue_id}')
+                if not isinstance(remote, dict) or remote.get('id') != queue_id:
+                    raise core.WorkflowError('Queue readback identified a different item')
+                mismatches = _readback_mismatches(job, payload, remote)
+                if mismatches:
+                    raise core.WorkflowError(
+                        'Queue readback differs from the approved task (' + ', '.join(mismatches) +
+                        '); reconcile in Bambuddy before any further action')
+                stamp = core.now()
+                manual = policy['manual_start']
+                if manual:
+                    receipt.update(state=STAGED_MANUAL_START, manual_start_required=True,
+                                   staged_at=stamp, updated_at=stamp)
+                else:
+                    receipt.update(state='submitted', manual_start_required=False, updated_at=stamp)
+                    receipt.pop('staged_at', None)
+                core.write_json(jd / 'dispatch.json', receipt)
+                job.update(state=receipt['state'], queue_id=queue_id, updated_at=stamp)
+                core.write_json(jd / 'job.json', job)
+                return reconcile(pid, jid, client=client)
+            except Exception as exc:
+                stamp = core.now()
+                receipt.update(state='unknown', error_type=type(exc).__name__, error=str(exc), updated_at=stamp)
+                core.write_json(jd / 'dispatch.json', receipt)
+                job.update(state='dispatch_unknown', updated_at=stamp)
+                core.write_json(jd / 'job.json', job)
+                raise core.WorkflowError(
+                    'Queue dispatch outcome requires reconciliation; no retry was sent. Inspect dispatch.json and the Bambuddy queue.') from exc
+        finally:
+            client.close()
+
+
+def reconcile(pid, jid, client=None):
+    p, jd = core.project_path(pid), core.job_path(pid, jid)
+    job = core.read_json(jd / 'job.json', {})
+    receipt = core.read_json(jd / 'dispatch.json', {})
+    if not is_queue_job(job):
+        raise core.WorkflowError('Job is not bound to the model-targeted Bambuddy queue route')
+    if job.get('printer_id') is not None or not normalize_target_model(job.get('target_model')):
+        raise core.WorkflowError('Legacy pinned queue jobs require a fresh slice and approval under the model-targeted route')
+    if job.get('bambuddy_url') != core.config().get('bambuddy_url'):
+        raise core.WorkflowError('Service endpoint changed; cannot reconcile this receipt against another service')
+    queue_id = receipt.get('queue_id')
+    if type(queue_id) is not int or queue_id < 1:
+        return {'state': 'unknown', 'message': 'No queue ID available; manually inspect Bambuddy before retrying',
+                'receipt': receipt, 'job': job}
+    own = client is None
+    if own:
+        from .bambuddy import Client
+        client = Client()
+    try:
+        remote = client.get(f'queue/{queue_id}')
+        if not isinstance(remote, dict) or remote.get('id') != queue_id:
+            raise core.WorkflowError('Remote queue item identity differs from the durable dispatch receipt')
+        payload = receipt.get('payload')
+        if (not isinstance(payload, dict)
+                or payload.get('library_file_id') != receipt.get('library_file_id')):
+            raise core.WorkflowError('Durable queue receipt lacks its approved payload')
+        mismatches = _readback_mismatches(job, payload, remote)
+        printer_id = remote.get('printer_id')
+        if printer_id is not None and (type(printer_id) is not int or printer_id < 1):
+            mismatches.append('printer_id')
+            printer_id = None
+        live, device_error, age, stale = None, None, None, True
+        if printer_id is not None:
+            try:
+                from .bambuddy import telemetry_age
+                live = client.get(f'printers/{printer_id}/status')
+                if not isinstance(live, dict):
+                    raise ValueError('printer status is not an object')
+                age = telemetry_age(live)
+                stale = live.get('connected') is not True or age is None or age > 60
+            except Exception as exc:
+                device_error = type(exc).__name__
+                live, stale = None, True
+        expected_names = {jid, jid + '.gcode', jid + '.gcode.3mf'}
+        matching = bool(live and live.get('current_print') in expected_names)
+        fresh = bool(live and not stale)
+        status = remote.get('status')
+        expected_manual = payload.get('manual_start') is True
+        actual_manual = remote.get('manual_start') is True
+        if status == 'pending':
+            if actual_manual and expected_manual:
+                mapped = (STAGED_MANUAL_START if not mismatches and receipt.get('state') == STAGED_MANUAL_START
+                          else RECONCILE_STATE)
+            elif not actual_manual and not expected_manual:
+                mapped = 'submitted' if not mismatches else 'dispatch_unknown'
+            else:
+                mapped = RECONCILE_STATE
+        else:
+            mapped = {'printing': 'printing', 'completed': 'awaiting_physical_review',
+                      'failed': 'failed', 'cancelled': 'cancelled', 'skipped': 'cancelled'}.get(status, 'dispatch_unknown')
+        if mismatches:
+            message = '队列项与已批准记录不一致；请在 Bambuddy 核对，不会重复发送'
+        elif mapped == STAGED_MANUAL_START:
+            message = '已加入队列，等待你在 Bambuddy 手动启动'
+        elif status == 'pending' and remote.get('waiting_reason'):
+            message = f"已在队列等待 Bambuddy 调度：{remote.get('waiting_reason')}"
+        elif mapped == 'submitted':
+            message = '已加入队列，等待 Bambuddy 调度'
+        elif mapped == 'printing':
+            message = '队列与设备读回打印中；首层与实物仍需检查'
+        elif mapped == 'awaiting_physical_review':
+            message = '队列读回已完成，等待实物检查'
+        elif mapped == 'failed':
+            message = '队列报告失败；核对 Bambuddy 与任务记录，不会重复发送'
+        elif mapped == 'cancelled':
+            message = '队列项已取消或跳过'
+        else:
+            message = '队列状态待核对；不会重复发送'
+        stamp = core.now()
+        observation = {'observed_at': stamp, 'method': 'queue_item_id', 'queue': remote,
+                       'printer_id': printer_id, 'waiting_reason': remote.get('waiting_reason'),
+                       'filament_short': remote.get('filament_short'),
+                       'readback_mismatches': mismatches, 'device_error': device_error,
+                       'telemetry_age_seconds': age, 'stale': stale, 'physical_acceptance_verified': False,
+                       'device': ({'id': live.get('id'), 'connected': live.get('connected'), 'state': live.get('state'),
+                                   'current_print': live.get('current_print'), 'progress': live.get('progress')}
+                                  if live else None)}
+        core.write_json(jd / 'observation.json', observation)
+        job.update(state=mapped, queue_id=queue_id, assigned_printer_id=printer_id,
+                   last_reconciled_at=stamp, updated_at=stamp, receipt_conflict=bool(mismatches),
+                   reconciliation={'state': 'conflict' if mismatches else ('stale' if live and stale else 'current'),
+                                   'observed_at': stamp, 'last_success_at': stamp,
+                                   'queue_state': status, 'printer_id': printer_id,
+                                   'waiting_reason': remote.get('waiting_reason'),
+                                   'filament_short': remote.get('filament_short'),
+                                   'matches': not mismatches, 'mismatches': mismatches, 'message': message})
+        core.write_json(jd / 'job.json', job)
+        project = core.read_json(p / 'project.json')
+        project_state = 'needs_changes' if mapped == 'failed' else mapped
+        from .native import _is_current_attempt
+        if project_state in {'printing', 'awaiting_physical_review', 'needs_changes'} and _is_current_attempt(p, job):
+            project.update(status=project_state, updated_at=stamp)
+            core.write_json(p / 'project.json', project)
+        result = {'job': job, 'queue_state': status,
+                  'device_state': live.get('state') if live else None,
+                  'connected': live.get('connected') if live else None,
+                  'matching_task': matching, 'fresh': fresh,
+                  'queue_id': queue_id, 'printer_id': printer_id,
+                  'waiting_reason': remote.get('waiting_reason'),
+                  'filament_short': remote.get('filament_short'),
+                  'matches': not mismatches, 'mismatches': mismatches,
+                  'manual_start_required': expected_manual,
+                  'staged': mapped == STAGED_MANUAL_START, 'message': message}
+        if mapped == STAGED_MANUAL_START:
+            result.update(stage_only=True)
+        return result
+    finally:
+        if own:
+            client.close()

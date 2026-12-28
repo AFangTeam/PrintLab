@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from printlab import core, model_queue
+from printlab import bambuddy, core, model_queue
 
 
 def archive(path, rows, *, model='Bambu Lab A1', plate=1, weight=50, colors=None):
@@ -168,6 +168,7 @@ def queue_job(tmp_path, monkeypatch):
     from printlab import slicer_guard
     monkeypatch.setattr(slicer_guard, 'assert_safe_archive', lambda *args: None)
     core.write_json(tmp_path / 'Runtime/config.json', {'bambuddy_url': 'http://bambuddy.test'})
+    core.write_json(tmp_path / 'Runtime/private/bambuddy.json', {'write_api_key': 'synthetic-test-only'})
     pid = core.new_project('Queue fixture')['id']
     p = core.project_path(pid)
     for rel, data in [('Design/v001/model.py', '# synthetic\n'),
@@ -305,3 +306,197 @@ def test_cli_approve_forwards_force_color_only_when_given(queue_job, monkeypatch
     captured.clear()
     assert cli.main(['approve', queue_job['pid'], queue_job['jid'], '--confirmation', '确认打印', '--no-force-color-match']) == 0
     assert captured['kwargs'] == {'confirmation_event_id': None, 'force_color_match': False}
+
+
+class FakeModelClient:
+    def __init__(self, *, version='1.4.1', printers=None, loaded=None, inventory=None,
+                 fail_queue=False, readback_mutator=None, waiting_reason=None, assign_printer=None):
+        self.version = version
+        self.printers = printers if printers is not None else [
+            {'id': 7, 'name': 'A1', 'model': 'Bambu Lab A1', 'is_active': True}]
+        self.loaded = loaded or []
+        self.inventory = inventory if inventory is not None else []
+        self.inventory_available = True
+        self.fail_queue = fail_queue
+        self.readback_mutator = readback_mutator
+        self.waiting_reason = waiting_reason
+        self.assign_printer = assign_printer
+        self.items = {}
+        self.posts = []
+        self.queue_payloads = []
+        self.started = []
+        self.device = {'id': 7, 'connected': True, 'state': 'RUNNING',
+                       'current_print': 'Jqueue.gcode.3mf', 'progress': 10,
+                       'last_ams_update': time.time()}
+        self.factory_calls = []
+
+    def __call__(self, write=False):
+        self.factory_calls.append(write)
+        return self
+
+    def get(self, path):
+        if path == 'system/info':
+            return {'app': {'version': self.version}}
+        if path == 'printers/':
+            return copy.deepcopy(self.printers)
+        if path.startswith('printers/available-filaments?model='):
+            return copy.deepcopy(self.loaded)
+        if path == 'printers/inventory-filaments':
+            return {'inventory_available': self.inventory_available,
+                    'filaments': copy.deepcopy(self.inventory)}
+        if path == 'queue/9':
+            item = copy.deepcopy(self.items[9])
+            if self.readback_mutator:
+                self.readback_mutator(item)
+            return item
+        if path == 'printers/7/status':
+            return copy.deepcopy(self.device)
+        raise AssertionError(path)
+
+    def post(self, path, **kwargs):
+        self.posts.append(path)
+        if path == 'library/files':
+            return {'id': 8}
+        if path == 'queue/':
+            self.queue_payloads.append(copy.deepcopy(kwargs['json']))
+            if self.fail_queue:
+                raise core.WorkflowError('simulated queue timeout')
+            payload = copy.deepcopy(kwargs['json'])
+            payload.update(id=9, status='pending', archive_id=None,
+                           waiting_reason=self.waiting_reason, filament_short=False)
+            if self.assign_printer is not None and not payload['manual_start']:
+                payload['printer_id'] = self.assign_printer
+            self.items[9] = payload
+            return copy.deepcopy(payload)
+        if path.endswith('/start'):
+            self.started.append(path)
+            return {'ok': True}
+        raise AssertionError(path)
+
+    def close(self):
+        pass
+
+
+def test_submit_dry_run_reports_policy_payload_advisory_without_writes(queue_job):
+    pid, jid = queue_job['pid'], queue_job['jid']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient(loaded=[{'type': 'PLA', 'color': '#FFFFFFFF', 'tray_info_idx': 'GFA00'}])
+    result = bambuddy.submit(pid, jid, client_factory=lambda **kw: fake, stage_only=True)
+    assert result['ready'] is True and result['executed'] is False
+    assert result['policy'] == {'force_color_match': True, 'manual_start': True,
+                                'require_previous_success': False, 'asap': False}
+    assert result['payload']['manual_start'] is True and result['payload']['scheduled_time'] is None
+    assert result['payload']['filament_overrides'][0]['force_color_match'] is True
+    assert 'ams_mapping' not in result['payload']
+    assert result['advisory']['slots'][0]['status'] == 'matched_loaded'
+    assert fake.posts == [] and fake.started == []
+    assert not (queue_job['jd'] / 'dispatch.json').exists()
+
+
+def test_manual_submit_uploads_enqueues_stages_and_never_starts(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient()
+    result = bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+    payload = fake.queue_payloads[0]
+    assert payload['printer_id'] is None and payload['target_model'] == 'A1'
+    assert payload['manual_start'] is True and payload['scheduled_time'] is None
+    assert payload['plate_id'] == 1 and payload['use_ams'] is True
+    assert payload['require_previous_success'] is False
+    assert payload['filament_overrides'] == [
+        {'slot_id': 1, 'type': 'PLA', 'color': 'FFFFFFFF', 'tray_info_idx': 'GFA00', 'force_color_match': True}]
+    assert 'ams_mapping' not in payload and 'scheduled_time' in payload
+    receipt = core.read_json(jd / 'dispatch.json')
+    assert receipt['state'] == 'staged_awaiting_manual_start' and receipt['manual_start_required'] is True
+    assert receipt['queue_id'] == 9 and receipt['library_file_id'] == 8
+    assert 'start_requested_at' not in receipt and 'staged_at' in receipt
+    job = core.read_json(jd / 'job.json')
+    assert job['state'] == 'staged_awaiting_manual_start' and job['queue_id'] == 9
+    assert result['job']['state'] == 'staged_awaiting_manual_start'
+    assert result['queue_state'] == 'pending' and result['manual_start_required'] is True and result['staged'] is True
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+
+
+def test_asap_submit_uses_scheduler_and_records_waiting(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient(waiting_reason='no_idle_printer')
+    result = bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake, asap=True,
+                             require_previous_success=True)
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+    payload = fake.queue_payloads[0]
+    assert payload['manual_start'] is False and payload['scheduled_time'] is None
+    assert payload['require_previous_success'] is True
+    receipt = core.read_json(jd / 'dispatch.json')
+    assert receipt['state'] == 'submitted' and receipt['manual_start_required'] is False
+    assert 'start_requested_at' not in receipt
+    job = core.read_json(jd / 'job.json')
+    assert job['state'] == 'submitted'
+    assert result['queue_state'] == 'pending' and result['waiting_reason'] == 'no_idle_printer'
+    assert result['manual_start_required'] is False
+
+
+def test_stage_only_with_asap_rejected_before_any_write(queue_job):
+    pid, jid = queue_job['pid'], queue_job['jid']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient()
+    with pytest.raises(core.WorkflowError, match='stage-only'):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake, stage_only=True, asap=True)
+    assert fake.posts == [] and not (queue_job['jd'] / 'dispatch.json').exists()
+
+
+def test_unrelated_active_job_does_not_block_model_queue_submission(queue_job):
+    pid, jid, p = queue_job['pid'], queue_job['jid'], queue_job['p']
+    core.approve(pid, jid, '确认打印')
+    other = p / 'Print/Jother'
+    other.mkdir(parents=True)
+    core.write_json(other / 'job.json', {'id': 'Jother', 'state': 'submitted'})
+    fake = FakeModelClient()
+    result = bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    assert result['job']['state'] == 'staged_awaiting_manual_start'
+    assert fake.posts == ['library/files', 'queue/']
+
+
+def test_failure_after_upload_records_unknown_ids_without_retry(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient(fail_queue=True)
+    with pytest.raises(core.WorkflowError, match='reconciliation'):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    receipt = core.read_json(jd / 'dispatch.json')
+    assert receipt['state'] == 'unknown' and receipt['library_file_id'] == 8 and 'queue_id' not in receipt
+    assert core.read_json(jd / 'job.json')['state'] == 'dispatch_unknown'
+    assert fake.posts == ['library/files', 'queue/']
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+
+
+def test_readback_mismatch_preserves_queue_id_and_requires_reconciliation(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    core.approve(pid, jid, '确认打印')
+    fake = FakeModelClient(readback_mutator=lambda item: item.update(target_model='P1S'))
+    with pytest.raises(core.WorkflowError, match='reconciliation'):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    receipt = core.read_json(jd / 'dispatch.json')
+    assert receipt['state'] == 'unknown' and receipt['queue_id'] == 9 and receipt['library_file_id'] == 8
+    assert core.read_json(jd / 'job.json')['state'] == 'dispatch_unknown'
+    assert fake.posts == ['library/files', 'queue/'] and fake.started == []
+    with pytest.raises(core.WorkflowError):
+        bambuddy.submit(pid, jid, True, client_factory=lambda **kw: fake)
+    assert fake.posts == ['library/files', 'queue/']
+
+
+def test_cli_submit_forwards_only_supplied_queue_flags(queue_job, monkeypatch):
+    from printlab import cli
+    captured = {}
+    monkeypatch.setattr(bambuddy, 'submit', lambda *a, **kw: captured.update(args=a, kwargs=kw) or {'ready': True})
+    assert cli.main(['submit', queue_job['pid'], queue_job['jid'], '--execute', '--stage-only']) == 0
+    assert captured == {'args': (queue_job['pid'], queue_job['jid'], True), 'kwargs': {'stage_only': True}}
+    captured.clear()
+    assert cli.main(['submit', queue_job['pid'], queue_job['jid'], '--execute', '--asap',
+                     '--require-previous-success']) == 0
+    assert captured['kwargs'] == {'asap': True, 'require_previous_success': True}

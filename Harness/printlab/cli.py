@@ -210,7 +210,13 @@ def parser():
     d.add_argument("project")
     d.add_argument("job")
     d.add_argument("--execute", action="store_true", help="Send this approved task; default only validates")
-    d.add_argument("--stage-only", action="store_true", help="With --execute, upload and stage this approved task in the Bambuddy queue only; manual start required, never starts the printer")
+    d.add_argument("--stage-only", action="store_true", help="Alias for manual-start queue staging; rejected with --asap")
+    d.add_argument("--manual-start", dest="manual_start", action="store_true", default=None,
+                   help="Stage the queue item and require manual start in Bambuddy (default)")
+    d.add_argument("--asap", action="store_true",
+                   help="Set manual_start false so Bambuddy's scheduler dispatches when possible")
+    d.add_argument("--require-previous-success", action=argparse.BooleanOptionalAction, default=None,
+                   help="Set Bambuddy require_previous_success for this action")
     so = sub.add_parser('studio-copy', help='Prepare an unapproved official-app package with identical G-code; never sends')
     so.add_argument('project')
     so.add_argument('job')
@@ -461,7 +467,16 @@ def main(argv=None):
             core.job_fingerprint(core.project_path(a.project), jd, job)
             result = native.run_client(jd, job, "inspect")
         elif a.command == "submit":
-            result = bambuddy.submit(a.project, a.job, a.execute, stage_only=a.stage_only)
+            extra = {}
+            if a.stage_only:
+                extra["stage_only"] = True
+            if a.manual_start is not None:
+                extra["manual_start"] = a.manual_start
+            if a.asap:
+                extra["asap"] = True
+            if a.require_previous_success is not None:
+                extra["require_previous_success"] = a.require_previous_success
+            result = bambuddy.submit(a.project, a.job, a.execute, **extra)
         elif a.command == 'studio-copy':
             from . import official
             result = official.prepare(a.project,a.job)
