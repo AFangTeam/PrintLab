@@ -83,3 +83,15 @@ test('manual choice overrides workspace, workspace overrides browser without per
   const reload = await import('../studio/src/i18n.js?manualReload');
   assert.equal(reload.applyWorkspaceDefaultLanguage('en-GB'), 'zh-CN');
 });
+
+test('monitor alert and notice messages are translated in PrinterHome', () => {
+  const source = read('PrinterHome.jsx');
+  assert.match(source, /\{tr\(alert\.message\)\}/);
+  for (const key of [
+    '设备告警，请检查打印机',
+    '设备报告自动换料',
+    '检测到疑似炒面，请检查打印质量',
+  ]) {
+    assert.match(dictionary[key], /^[A-Za-z]/, key);
+  }
+});
