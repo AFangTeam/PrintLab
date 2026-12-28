@@ -146,8 +146,11 @@ def start(pid, jid, *, owner, check_token, plate_clear=None, request_id, launch=
           manual_start=None, asap=False, require_previous_success=None):
     if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', check_token or '') or not re.fullmatch(r'[a-fA-F0-9-]{32,36}', request_id or ''):
         raise core.WorkflowError('确认信息无效，请重新核验')
-    jd = core.job_path(pid, jid)
-    job = core.read_json(jd / 'job.json', {})
+    try:
+        jd = core.job_path(pid, jid)
+        job = core.read_json(jd / 'job.json', {})
+    except core.WorkflowError:
+        job = {}
     queue_route = model_queue.is_queue_mapping(job.get('mapping', {}))
     if not queue_route and plate_clear is not True:
         raise core.WorkflowError('请先确认本次打印板已清洁并空置')
@@ -196,13 +199,12 @@ def _launch(op):
 def _run(op):
     path = _operation_path(op['id'])
     pid, jid = op['project_id'], op['job_id']
-    jd = core.job_path(pid, jid)
     try:
         result = check(pid, jid)
         if not result['ready'] or result['fingerprint'] != op['fingerprint']:
             op.update(state='blocked', message='设备、材料、文件或发送能力已变化，请重新核验；未发送', checks=result['checks'])
             return
-        queue_route = result['transport'].get('kind') == 'bambuddy_queue'
+        queue_route = result.get('transport', {}).get('kind') == 'bambuddy_queue'
         if not queue_route and not 0 <= _stamp_age(op['confirmed_at']) <= TTL:
             op.update(state='blocked', message='清板确认已过期，请重新核验；未发送')
             return
@@ -275,7 +277,11 @@ def _run(op):
             if op['state'] != 'observed':
                 op['message'] = '已发起发送，尚未匹配到设备任务；不会重复发送'
     except Exception:
-        dispatched = op.get('state') in {'dispatching', 'submitted', 'observed'} or (jd / 'dispatch.json').exists()
+        try:
+            dispatched_file = (core.job_path(pid, jid) / 'dispatch.json').exists()
+        except core.WorkflowError:
+            dispatched_file = False
+        dispatched = op.get('state') in {'dispatching', 'submitted', 'observed'} or dispatched_file
         op.update(state='unknown' if dispatched else 'blocked', executed=False,
             message='发送结果需要核对，不会自动重发' if dispatched else '核验或准备未通过，未发送；请查看任务记录')
     finally:

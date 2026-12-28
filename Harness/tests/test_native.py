@@ -1,7 +1,8 @@
 """No network: native dispatch guards, uncertain outcomes, and task attribution."""
 import pytest
 from printlab import core, bambuddy, native
-from test_workflow import workspace, ready, SimulatedBambuddy
+from test_workflow import workspace, ready
+from bambuddy_fixtures import InMemoryDevice
 
 
 def native_job(workspace):
@@ -12,7 +13,7 @@ def native_job(workspace):
     return job
 
 
-class NativeDevice(SimulatedBambuddy):
+class NativeDevice(InMemoryDevice):
     def __init__(self, state='FINISH', name='previous job'):
         super().__init__(); self.state=state; self.name=name; self.empty=False
     def get(self, path):
