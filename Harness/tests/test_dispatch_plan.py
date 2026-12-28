@@ -61,3 +61,11 @@ def test_cli_routes_external_without_network_or_writes(capsys):
     result = json.loads(capsys.readouterr().out)
     assert result['preferred_route'] == 'official_studio'
     assert list(core.ROOT.iterdir()) == []
+
+
+def test_model_queue_advice_does_not_require_pinned_printer_or_start_permission():
+    result = dispatch_plan.plan(model='A1', feeding='ams')
+    assert result['preferred_route'] == 'bambuddy_queue'
+    assert '任意匹配机型的打印机' in result['reasons'][0]
+    assert '不调用启动接口' in result['permissions_to_recommend'][0]
+    assert '模型队列任务核对切片内容' in result['before_dispatch'][1]

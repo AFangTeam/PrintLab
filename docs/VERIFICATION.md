@@ -1,5 +1,13 @@
 # Verification records
 
+## Model-targeted Bambuddy queue (2026-12-25)
+
+PrintLab prepares and slices locally, then submits the exact `.gcode.3mf` to Bambuddy. Queue jobs target a normalized printer model rather than a pinned printer; Bambuddy chooses any matching active printer and owns plate-clear, device-state, SD-card, and physical filament readiness. Manual start is the default, `--asap` delegates scheduling to Bambuddy, `force_color_match` binds filament type/color/variant overrides, and `require_previous_success` is optional.
+
+Tests use an in-memory Bambuddy client and temporary projects; no printer is contacted. Covered checks include policy defaults and one-action overrides, approval fingerprint contents, approval without plate-clear confirmation, requirement parsing and override omission, exact payload without `ams_mapping` or `/queue/{id}/start`, manual staging versus ASAP submission, unknown outcomes after upload or enqueue, readback mismatch, concurrent unrelated jobs, reconciliation with null then assigned printers, advisory lookup permission/Spoolman/unavailable cases, and workbench checks that ignore IDLE/FAILED/HMS/plate-clear/SD-card state.
+
+Bambuddy compatibility baseline is v1.4.1 (`6b98150bfa2b15467fea70db25c3fdbb0df03a6c`). Real printer acceptance, scheduling behavior across multiple physical machines, and first-layer results remain on-site validation items.
+
 ## P2S machine support
 
 Community report (2026-12-25), not an AFangTeam hardware test: P2S 0.4 mm, PLA and Textured PEI completed offline editable-project export, official Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. P2S official machine, process and filament profiles were also confirmed present in the pinned Studio v02.08.02.61 release used by the installation verifier. The offline matrix scripts include P2S. No printer was contacted; Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.

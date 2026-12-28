@@ -6,7 +6,7 @@ PrintLab 发布包保留原创工作台、流程、适配接口与项目模板�
 
 | 项目 | 在流程中的作用 | 获取与版本说明 |
 | --- | --- | --- |
-| [Bambuddy](https://github.com/maziggy/bambuddy) | 设备、材料库存、队列与已捕获历史 | 按原项目安装指南独立运行。PrintLab 本地适配基线为 v1.2.5.7，当前上游接口需重新验证。通过独立 HTTP API 连接。 |
+| [Bambuddy](https://github.com/maziggy/bambuddy) | 设备、材料库存、模型定向队列与已捕获历史 | 按原项目安装指南独立运行。PrintLab 本地适配基线为 v1.4.1（`6b98150bfa2b15467fea70db25c3fdbb0df03a6c`）。通过独立 HTTP API 连接。 |
 | [Text-to-CAD](https://github.com/earthtojake/text-to-cad) | Codex 建模、模型查看、导出与制造检查 | 按原项目 `docs/install.md` 安装。本地历史验证基线为 0.8.2，当前上游入口已使用 `cad`，以实际 `--help` 为准。 |
 | [Bambu Studio](https://github.com/bambulab/BambuStudio) | 正式工程、切片与官方发送 | 从拓竹官方获取应用及其插件。首版发送助手的本地验证版本为 02.08.02.61。 |
 | [Blender](https://www.blender.org/download/) | 有机外形、同源预览和动画视图 | 从官网安装。原工作流使用 Blender 4.5 系列，当前安装需检查导出接口。 |

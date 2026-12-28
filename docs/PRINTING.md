@@ -8,10 +8,12 @@ PrintLab 工作台可在未连接设备时启动。接入 Bambuddy 后提供状�
 | --- | --- |
 | 官方 Studio，由 Codex 操作界面 | Agent 打开具体切片包，核对机型、板型、材料与发送选项，使用 PrintLab 的批准与单次预约记录，点击一次发送后读回设备。需要当前 Codex 具备桌面控制能力。 |
 | 工作台按钮调用本机发送助手 | 中文 Studio 02.08.02.61、X2D、0.4 mm、单主料 PLA/PETG、AMS 左主喷嘴、纹理 PEI、单盘。需要 macOS 14+、用户登录且桌面解锁、辅助功能与屏幕读取权限。 |
-| 工作台按钮调用 Bambuddy 队列 | Mac/Windows 共用 HTTP 发送代码，当前接入 A1、A1 mini、P1S、P2S、X1 Carbon 的 AMS 路线。需绑定 `bambuddy_queue`、读回正确机型、可用存储卡、IDLE 与具体材料；文件、排队、启动及异常对账使用原任务记录。软件模拟已通过，实际设备接受与首层待现场验证。 |
+| 工作台按钮提交 Bambuddy 模型队列 | Mac/Windows 共用 HTTP 发送代码，支持 A1、A1 Mini、P1S、P2S、X1C 的 AMS 路线。PrintLab 完成准备、切片与批准，把精确的 `.gcode.3mf` 交给 Bambuddy；Bambuddy 选择任意匹配机型的打印机并管理清板、设备状态、存储卡与物理装料。默认暂存等待在 Bambuddy 手动启动，可显式选择 ASAP 或“仅在上一次打印成功后启动”。耗材颜色匹配为建议，不阻断入队。 |
 | 历史原生 MCP 发送 | 发布首版未提供可执行客户端。来源和独立安装边界见 DEPENDENCIES.md。 |
 
 **A1 无 AMS / Ext 外挂：** v0.4.2 的通用 Mac 窗口助手支持读取、恢复、打开切片及发送准备页；最终自动发送仍不属于 X2D 适配器或 Bambuddy AMS 队列的支持范围。按 [窗口控制说明](STUDIO_COMPUTER_USE.md) 接续。不能伪造 AMS 映射或打印回执。
+
+模型队列不绑定具体 `printer_id`。提交前只核对本地批准、切片指纹、Bambuddy 版本兼容性、写入凭据和至少一台活跃的同机型打印机；设备 `IDLE`、`FAILED`、HMS、清板保持、存储卡、物理 AMS 布局和队列占用不会阻断准备或入队。多个不同任务与无关队列项可以并存；单个任务仍受回执、活动状态和结果不明保护。未知上传、入队或读回结果必须先对账，禁止换通道重发。
 
 ## 默认发送路线与后备方案
 
@@ -29,7 +31,7 @@ PrintLab 工作台可在未连接设备时启动。接入 Bambuddy 后提供状�
 
 推荐授权时，说清下面两件事：
 
-- **Bambuddy 控制权限：** 使用专用写入凭据，按安装版本授予文件上传、队列管理与启动任务所需权限。保留原有只读凭据。能读取设备不代表能发送打印。
+- **Bambuddy 控制权限：** 使用专用写入凭据，按安装版本授予文件上传与队列管理所需权限。PrintLab 不调用 Bambuddy 的队列启动接口，因此队列路线不需要启动任务权限。保留原有只读凭据。能读取设备不代表能发送打印。
 - **打印机连接设置：** 按实际机型和固件核对 LAN Only / Developer Mode 要求。先说明对 Handy 云打印和云端功能的影响，再让用户选择。电脑的「完全访问」不等于打印机已授权，不能据此自动改变网络模式。[Bambuddy 官方说明](https://wiki.bambuddy.cool/reference/printers/)
 
 | 实际情况 | 下一步 |
@@ -79,13 +81,31 @@ Studio 后备路线优先复用已核对的切片包。Mac 专用助手需要辅
 
 连接模式与手机/电脑/Agent 的具体路径见 [连接与控制指南](CONNECTIONS.md)。
 
-## 配置跨平台队列路线
+## 配置跨平台模型队列路线
 
-先使用 `workspace profiles --model 机型` 找到实际官方预设，解析机型、工艺和材料配置后切片。单喷嘴的 `extruder_mapping` 使用实际固件喷嘴 0；AMS 槽位按现场读回映射。映射还需包含已确认的材料、颜色、料卷关联与 `routing_verified`，完整字段查询当前 CLI 与实际切片。
+先使用 `workspace profiles --model 机型` 找到实际官方预设，解析机型、工艺和材料配置后由 PrintLab 使用 Bambu Studio CLI 切片。Bambuddy 接收已切片的 `.gcode.3mf`，不负责切片。
 
-准备队列任务时明确设置 `mapping.transport` 为 `bambuddy_queue`。已有官方 Studio 包保留其绑定，转换通道时重新准备任务和具体批准。Bambuddy 写入凭据需能上传文件、维护队列并启动任务。工作台按钮运行同一 `submit`，先上传、读回唯一队列项，再发送一次启动请求。超时保留回执并对账。
+队列任务使用 `mapping.transport = "bambuddy_queue"` 和 `use_ams: true`，不绑定 `printer_id`，不要求物理 AMS 映射、FTS 证据或设备卡型号匹配。任务从所选打印板的 `slice_info.config` 推导 `filament_requirements`（槽号、类型、颜色、变体、用量与支撑标记），并绑定从切片机型规范化的 `target_model`。
 
-设备报告 IDLE、存储卡可用仅证明当前前提。签名或固件拒绝须依据实际返回诊断，首次现场验收记录固件、网络模式、任务、材料和精确设备读回。
+在 `Runtime/config.json` 中可保存队列默认策略：
+
+```json
+"queue": {
+  "force_color_match": true,
+  "manual_start": true,
+  "require_previous_success": false
+}
+```
+
+`approve` 默认使用已保存的 `force_color_match`，也可用 `--force-color-match` / `--no-force-color-match` 覆盖并写入批准指纹。`submit` 默认只做预检；`--manual-start`（默认）让队列项等待用户在 Bambuddy 手动启动，`--asap` 让 Bambuddy 调度器在匹配设备可用时启动，`--require-previous-success` / `--no-require-previous-success` 控制上次成功打印门槛，`--stage-only` 是手动暂存的别名且不能与 `--asap` 同用。命令行与工作台标志只影响本次操作，不改写 `Runtime/config.json`。
+
+强制颜色匹配只按类型、颜色和变体/`tray_info_idx` 构造 `filament_overrides`，不绑定库存卷号；关闭时不发送覆盖项。PrintLab 不发送 `ams_mapping`，也不调用 `/queue/{id}/start`。Bambuddy 负责为队列项分配具体打印机并核对物理耗材。
+
+预检、批准、提交和读回是可分离步骤：批准绑定内容，提交时选择调度策略。批准队列任务仍需明确打印授权，但不需要清板确认，也不设 30 分钟过期；旧的具体打印机队列批准不会迁移，需要重新切片和批准。批准后修改切片、版本、目标机型、耗材要求或强制颜色匹配需要重新批准。
+
+干跑与工作台会只读查询同机型已装耗材和 Bambuddy 库存作为建议。缺失权限、端点不可用、Spoolman 模式或新耗材未登记只显示说明，不阻断切片、批准或入队。
+
+提交前先写本地 `dispatch.json` 回执，再上传文件并创建队列项，然后读回核对文件、机型、板号、策略和覆盖项。首次网络写入后的任何失败或读回不一致都保留已知编号并标记 `dispatch_unknown`，不自动重试。核对队列项时允许 `printer_id` 从空变为已分配，并只观察被分配设备的实时状态；不执行固定设备就绪、清板、AMS 映射或耗材绑定检查。完成状态不等于实物验收，仍需使用者确认打印结果。
 
 机型证据见 [支持范围](MACHINE_SUPPORT.md)，异常处理见 [排障与经验接续](TROUBLESHOOTING.md)。
 
@@ -93,6 +113,6 @@ Studio 后备路线优先复用已核对的切片包。Mac 专用助手需要辅
 
 助手通过本次请求独有的回执确认执行结果。缺少回执、启动异常或发送结果未知时，先核对设备和工作台记录。未知的发送结果保留在记录中，禁止自动再次发送。
 
-## v0.4.3 的发送检查
+## 模型队列的读回与对账
 
-队列启动前再次核对读回的文件、盘号、设备、AMS 映射和手动启动设置。检查跳过耗材校验、G-code 注入和完成确认设置没有变化。材料在上传期间改变时，重新核对切片与现场材料后才能继续。读回缺字段或不一致时保留回执并停止启动，先核对原队列。
+模型队列提交后读回唯一队列项，核对文件、目标机型、板号、`manual_start`、`require_previous_success`、`use_ams`、耗材校验/注入/完成确认选项及强制颜色覆盖。手动模式停留在 `staged_awaiting_manual_start`；ASAP 进入 `submitted`，可由 Bambuddy 保持等待、分配打印机或直接开始打印。`waiting_reason` 与 `filament_short` 作为观察记录，不视为错误。对账不会调用启动接口，也不会因无关队列项存在而阻止提交。
