@@ -160,3 +160,92 @@ def test_compatibility_and_active_model_lookup():
     assert [p['id'] for p in model_queue.active_printers(Client('1.4.1', printers), 'A1')] == [7]
     with pytest.raises(core.WorkflowError, match='active'):
         model_queue.active_printers(Client('1.4.1', printers), 'X1C')
+
+
+@pytest.fixture
+def queue_job(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    from printlab import slicer_guard
+    monkeypatch.setattr(slicer_guard, 'assert_safe_archive', lambda *args: None)
+    core.write_json(tmp_path / 'Runtime/config.json', {'bambuddy_url': 'http://bambuddy.test'})
+    pid = core.new_project('Queue fixture')['id']
+    p = core.project_path(pid)
+    for rel, data in [('Design/v001/model.py', '# synthetic\n'),
+                      ('Exports/v001/model.stl', 'synthetic'),
+                      ('Preview/v001/cover.png', 'image')]:
+        target = p / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(data)
+    project = core.read_json(p / 'project.json')
+    project.update(current_revision='v001', current_job_id='Jqueue', status='awaiting_approval')
+    core.write_json(p / 'project.json', project)
+    jd = p / 'Print/Jqueue'
+    jd.mkdir(parents=True)
+    artifact = jd / 'job.gcode.3mf'
+    archive(artifact, [
+        '<filament id="1" type="PLA" color="FFFFFFFF" tray_info_idx="GFA00" used_g="50" used_for_object="true"/>'])
+    job = {'id': 'Jqueue', 'project_id': pid, 'revision': 'v001', 'state': 'awaiting_approval',
+           'created_at': core.now(), 'updated_at': core.now(), 'plate': 1,
+           'mapping': {'transport': 'bambuddy_queue', 'use_ams': True},
+           'source_hashes': core.revision_files(p, 'v001'), 'profile_hashes': {},
+           'printer_id': None, 'bambuddy_url': 'http://bambuddy.test',
+           'artifact': 'job.gcode.3mf', 'artifact_sha256': core.digest(artifact),
+           'requested_bed_type': 'Textured PEI Plate', 'curr_bed_type': 'Textured PEI Plate',
+           'requested_nozzle_volume_type': 'Standard', 'nozzle_volume_types': ['Standard'],
+           'sliced_printer_model': 'Bambu Lab A1', 'sliced_filament_types': ['PLA'],
+           'target_model': 'A1',
+           'filament_requirements': model_queue.filament_requirements(artifact, 1),
+           'force_color_match': True}
+    core.write_json(jd / 'job.json', job)
+    return {'pid': pid, 'jid': 'Jqueue', 'p': p, 'jd': jd, 'job': job}
+
+
+def test_queue_configuration_accepts_ams_model_without_pinned_printer_or_mapping(queue_job):
+    assert core.print_configuration_issues(queue_job['job']) == []
+
+
+def test_queue_configuration_reports_unsupported_model_and_missing_requirements(queue_job):
+    job = copy.deepcopy(queue_job['job'])
+    job['sliced_printer_model'] = 'Bambu Lab X2D'
+    job['target_model'] = None
+    job['filament_requirements'] = []
+    issues = core.print_configuration_issues(job)
+    assert any('适配范围' in issue for issue in issues)
+    assert any('filament requirements' in issue for issue in issues)
+    assert not any('未绑定实际打印机' in issue for issue in issues)
+
+
+def test_queue_fingerprint_binds_force_color_and_ignores_scheduling(queue_job):
+    p, jd = queue_job['p'], queue_job['jd']
+    job = queue_job['job']
+    first = core.job_fingerprint(p, jd, job)
+    scheduled = copy.deepcopy(job)
+    scheduled.update(manual_start=False, asap=True, require_previous_success=True)
+    assert core.job_fingerprint(p, jd, scheduled) == first
+    changed = copy.deepcopy(job)
+    changed['force_color_match'] = False
+    assert core.job_fingerprint(p, jd, changed) != first
+    changed = copy.deepcopy(job)
+    changed['target_model'] = 'P1S'
+    with pytest.raises(core.WorkflowError):
+        core.job_fingerprint(p, jd, changed)
+    pinned = copy.deepcopy(job)
+    pinned['printer_id'] = 7
+    with pytest.raises(core.WorkflowError, match='queue'):
+        core.job_fingerprint(p, jd, pinned)
+
+
+def test_retry_preserves_queue_fields_and_ignores_unrelated_active_attempt(queue_job):
+    p, jd, pid, jid = queue_job['p'], queue_job['jd'], queue_job['pid'], queue_job['jid']
+    old = queue_job['job']
+    old['state'] = 'failed'
+    core.write_json(jd / 'job.json', old)
+    other = p / 'Print/Jother'
+    other.mkdir(parents=True)
+    core.write_json(other / 'job.json', {'id': 'Jother', 'state': 'submitted'})
+    retried = core.retry_job(pid, jid, 'retry queue job')
+    assert retried['state'] == 'awaiting_approval'
+    assert retried['printer_id'] is None and retried['target_model'] == 'A1'
+    assert retried['filament_requirements'] == old['filament_requirements']
+    assert retried['force_color_match'] is True
+    assert retried['mapping']['transport'] == 'bambuddy_queue'
