@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import uuid
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -386,7 +387,8 @@ def submit(pid, jid, execute=False, client_factory=None, stage_only=False, *,
         secret = core.read_json(core.ROOT / 'Runtime/private/bambuddy.json', {})
         if not secret.get('write_api_key'):
             raise core.WorkflowError('Bambuddy write credential is not configured; queue and file upload permission is required')
-        factory = client_factory or __import__('printlab.bambuddy', fromlist=['Client']).Client
+        from .bambuddy import Client
+        factory = client_factory or Client
         client = factory(write=True)
         try:
             summary = preflight(pid, jid, job, approval, client, policy)
@@ -397,7 +399,7 @@ def submit(pid, jid, execute=False, client_factory=None, stage_only=False, *,
                         'advisory': summary['advisory'], 'bambuddy_version': summary['bambuddy_version'],
                         'active_printers': summary['active_printers'],
                         'stage_only': bool(stage_only), 'manual_start_required': policy['manual_start']}
-            receipt = {'id': __import__('uuid').uuid4().hex, 'transport': TRANSPORT, 'job_id': jid,
+            receipt = {'id': uuid.uuid4().hex, 'transport': TRANSPORT, 'job_id': jid,
                        'created_at': core.now(), 'state': 'uploading', 'target_model': job['target_model'],
                        'fingerprint': approval['fingerprint'], 'policy': policy, 'payload': planned,
                        'force_color_match': job['force_color_match']}

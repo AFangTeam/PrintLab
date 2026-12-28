@@ -29,3 +29,4 @@ Harness/macos/Assets/
 .DS_Store
 .env
 .env.*
+.qoder/

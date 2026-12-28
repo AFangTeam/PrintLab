@@ -91,6 +91,36 @@ def operation(opid, owner):
         raise core.WorkflowError('没有找到工作台打印操作')
     return _public(value)
 
+def _queue_observation(observed):
+    return {'matching_task': observed.get('matching_task'),
+        'fresh': observed.get('fresh'), 'device_state': observed.get('device_state'),
+        'queue_state': observed.get('queue_state'),
+        'job_state': observed.get('job', {}).get('state'),
+        'assigned_printer': observed.get('printer_id'),
+        'waiting_reason': observed.get('waiting_reason'),
+        'filament_short': observed.get('filament_short')}
+
+def _observe_queue(op, observed):
+    op['observation'] = _queue_observation(observed)
+    state = op['observation']['job_state']
+    op['queue_state'] = state
+    if state == 'awaiting_physical_review':
+        op.update(state='observed', message='Bambuddy 队列报告打印完成；请检查实物')
+    elif state == 'failed':
+        op.update(state='failed', message='Bambuddy 队列报告打印失败；请查看原队列记录')
+    elif state == 'cancelled':
+        op.update(state='cancelled', message='Bambuddy 队列项目已取消；不会自动重新入队')
+    elif state == bambuddy.STAGED_MANUAL_START:
+        op['message'] = '已在 Bambuddy 队列暂存，等待在 Bambuddy 手动启动'
+    elif state == 'printing':
+        op['message'] = 'Bambuddy 报告队列任务打印中；请核对实际设备'
+    elif state == 'submitted':
+        waiting = observed.get('waiting_reason')
+        op['message'] = ('已排入 Bambuddy 队列，等待调度' +
+                         (f'（{waiting}）' if waiting else ''))
+    else:
+        op['message'] = '已加入 Bambuddy 队列；状态待核对，不会重复入队'
+
 def reconcile_operation(opid, owner):
     """Read device and Bambuddy evidence only; never retry a send or clear an unknown by guess."""
     path = _operation_path(opid)
@@ -106,36 +136,14 @@ def reconcile_operation(opid, owner):
         if (jd / 'dispatch.json').exists():
             try:
                 observed = bambuddy.reconcile(op['project_id'], op['job_id'])
-                op['observation'] = {'matching_task': observed.get('matching_task'),
-                    'fresh': observed.get('fresh'), 'device_state': observed.get('device_state'),
-                    'queue_state': observed.get('queue_state'),
-                    'job_state': observed.get('job', {}).get('state'),
-                    'assigned_printer': observed.get('printer_id'),
-                    'waiting_reason': observed.get('waiting_reason'),
-                    'filament_short': observed.get('filament_short')}
                 if queue_route:
-                    state = observed.get('job', {}).get('state')
-                    op['queue_state'] = state
-                    if state == 'awaiting_physical_review':
-                        op.update(state='observed', message='Bambuddy 队列报告打印完成；请检查实物')
-                    elif state == 'failed':
-                        op.update(state='failed', message='Bambuddy 队列报告打印失败；请查看原队列记录')
-                    elif state == 'cancelled':
-                        op.update(state='cancelled', message='Bambuddy 队列项目已取消；不会自动重新入队')
-                    elif state == bambuddy.STAGED_MANUAL_START:
-                        op['message'] = '已在 Bambuddy 队列暂存，等待在 Bambuddy 手动启动'
-                    elif state == 'printing':
-                        op['message'] = 'Bambuddy 报告队列任务打印中；请核对实际设备'
-                    elif state == 'submitted':
-                        waiting = observed.get('waiting_reason')
-                        op['message'] = ('已排入 Bambuddy 队列，等待调度' +
-                                         (f'（{waiting}）' if waiting else ''))
-                    else:
-                        op['message'] = '已加入 Bambuddy 队列；状态待核对，不会重复入队'
-                elif observed.get('matching_task') and observed.get('fresh'):
-                    op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
+                    _observe_queue(op, observed)
                 else:
-                    op['message'] = '尚未匹配到这次任务，保留原记录；不会重复发送'
+                    op['observation'] = _queue_observation(observed)
+                    if observed.get('matching_task') and observed.get('fresh'):
+                        op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
+                    else:
+                        op['message'] = '尚未匹配到这次任务，保留原记录；不会重复发送'
             except Exception:
                 op['message'] = '暂时无法核对队列或设备，保留原记录；不会重复发送'
         op['updated_at'] = core.now()
@@ -216,7 +224,11 @@ def _run(op):
             event = confirmation.record(pid, jid, {'print_authorized': True, 'plate_clear': True},
                 '打印板已清洁并空置，确认打印此配件', 'PrintLab 工作台 / 操作 ' + op['id'],
                 confirmed_at=op['confirmed_at'])
-        core.approve(pid, jid, confirmation_event_id=event['id'])
+        force_kwargs = {}
+        if queue_route:
+            job = core.read_json(core.job_path(pid, jid) / 'job.json', {})
+            force_kwargs['force_color_match'] = job.get('force_color_match')
+        core.approve(pid, jid, confirmation_event_id=event['id'], **force_kwargs)
         op.update(state='dispatching', message='正在提交 Bambuddy 模型队列；尚未确认队列状态')
         core.write_json(path, op)
         from . import studio_bridge
@@ -241,31 +253,7 @@ def _run(op):
             core.write_json(path, op)
             try:
                 observed = bambuddy.reconcile(pid, jid)
-                op['observation'] = {'matching_task': observed.get('matching_task'),
-                    'fresh': observed.get('fresh'), 'device_state': observed.get('device_state'),
-                    'queue_state': observed.get('queue_state'),
-                    'job_state': observed.get('job', {}).get('state'),
-                    'assigned_printer': observed.get('printer_id'),
-                    'waiting_reason': observed.get('waiting_reason'),
-                    'filament_short': observed.get('filament_short')}
-                op['queue_state'] = observed.get('job', {}).get('state')
-                state = op['queue_state']
-                if state == bambuddy.STAGED_MANUAL_START:
-                    op['message'] = '已在 Bambuddy 队列暂存，等待在 Bambuddy 手动启动'
-                elif state == 'submitted':
-                    waiting = observed.get('waiting_reason')
-                    op['message'] = ('已排入 Bambuddy 队列，等待调度' +
-                                     (f'（{waiting}）' if waiting else ''))
-                elif state == 'printing':
-                    op['message'] = 'Bambuddy 报告队列任务打印中；请核对实际设备'
-                elif state == 'awaiting_physical_review':
-                    op.update(state='observed', message='Bambuddy 队列报告打印完成；请检查实物')
-                elif state == 'failed':
-                    op.update(state='failed', message='Bambuddy 队列报告打印失败；请查看原队列记录')
-                elif state == 'cancelled':
-                    op.update(state='cancelled', message='Bambuddy 队列项目已取消；不会自动重新入队')
-                else:
-                    op['message'] = '已加入 Bambuddy 队列；状态待核对，不会重复入队'
+                _observe_queue(op, observed)
             except Exception:
                 op['message'] = '已加入 Bambuddy 队列，但暂时无法读回状态；不会重复发送'
         else:

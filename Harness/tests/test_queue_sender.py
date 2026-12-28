@@ -151,6 +151,19 @@ def test_queue_readback_mismatch_preserves_receipt_and_reconciles(queue_setup):
         queue_sender.dispatch('P001', 'Jone')
 
 
+def test_queue_start_preserves_approved_force_color_match(queue_setup):
+    client, base, directory = queue_setup
+    core.approve('P001', 'Jone', '确认打印', force_color_match=False)
+    prepared.register('P001', 'Jone')
+    operation = start_once(client)
+    assert operation['state'] == 'submitted'
+    assert 'filament_overrides' not in client.queue
+    job = core.read_json(directory / 'job.json')
+    receipt = core.read_json(directory / 'dispatch.json')
+    assert job['force_color_match'] is False and receipt['force_color_match'] is False
+    assert receipt['policy']['force_color_match'] is False
+
+
 def test_queue_assigned_printer_is_observed_not_validated(queue_setup):
     client, base, directory = queue_setup
     operation = start_once(client)
