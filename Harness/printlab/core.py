@@ -944,22 +944,66 @@ def _fingerprint_for_project(p, jd, job, metadata):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def approve(pid, jid, confirmation="", plate_clear=False, confirmation_event_id=None):
+def approve(pid, jid, confirmation="", plate_clear=False, confirmation_event_id=None, force_color_match=None):
+    from . import model_queue
+    from . import confirmation as confirmation_module
+    p, jd = project_path(pid), job_path(pid, jid)
+    job = read_json(jd / "job.json")
+    queue_route = model_queue.is_queue_job(job)
     confirmation_facts = None
     if confirmation_event_id:
-        from . import confirmation as confirmation_module
-        confirmation_facts = confirmation_module.approval_facts(pid, jid, confirmation_event_id)
+        if not re.fullmatch(r"C[0-9a-f]{32}", confirmation_event_id):
+            raise WorkflowError("Invalid confirmation event ID")
+        confirmation_facts = confirmation_module.approval_facts(
+            pid, jid, confirmation_event_id, require_plate_clear=not queue_route)
         confirmation = confirmation_facts["print_authorized"]["quote"]
-        plate_clear = True
+        if not queue_route:
+            plate_clear = True
+    if queue_route:
+        if not confirmation_facts and (not confirmation or not any(
+                t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
+            raise WorkflowError("Record the user's explicit print confirmation, not design approval")
+        if not job.get("bambuddy_url") or job.get("bambuddy_url") != config().get("bambuddy_url"):
+            raise WorkflowError("Bambuddy service endpoint must be configured and unchanged before queue approval")
+        with lock("printer"):
+            if confirmation_event_id:
+                confirmation_facts = confirmation_module.approval_facts(
+                    pid, jid, confirmation_event_id, require_plate_clear=False)
+                confirmation = confirmation_facts["print_authorized"]["quote"]
+            job = read_json(jd / "job.json")
+            resolved_force = model_queue.approve_force_color_match(force_color_match)
+            job["force_color_match"] = resolved_force
+            if job.get("trial_only") or print_configuration_issues(job):
+                raise WorkflowError("Queue slice lacks a supported target model, AMS route, or filament requirements; configure then re-slice before approval")
+            if job["state"] not in {"awaiting_approval", "approved"} or (jd / "dispatch.json").exists():
+                raise WorkflowError("Only a fresh sliced job can be approved")
+            from . import slicer_guard
+            slicer_guard.assert_safe_archive(safe_path(jd, job["artifact"]), job.get("plate", 1))
+            receipt = {"job_id": jid, "approved_at": now(), "confirmation": confirmation,
+                       "plate_clear": "delegated_to_bambuddy", "force_color_match": resolved_force,
+                       "fingerprint": job_fingerprint(p, jd, job)}
+            if confirmation_facts:
+                receipt["recorded_at"] = receipt["approved_at"]
+                receipt["print_authorized_at"] = confirmation_facts["print_authorized"]["recorded_at"]
+                receipt["confirmation_facts"] = confirmation_facts
+                receipt["confirmation_event_id"] = confirmation_event_id
+            previous = read_json(jd / "approval.json")
+            if previous:
+                write_json(jd / "ApprovalHistory" / (uuid.uuid4().hex + ".json"), previous)
+            write_json(jd / "approval.json", receipt)
+            write_json(jd / "ApprovalHistory" / (uuid.uuid4().hex + ".json"), receipt)
+            job.update(state="approved", updated_at=now())
+            write_json(jd / "job.json", job)
+            return receipt
     if not plate_clear:
         raise WorkflowError("Explicit build-plate-clear confirmation is required")
-    if not confirmation_facts and (not confirmation or not any(t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
+    if not confirmation_facts and (not confirmation or not any(
+            t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
         raise WorkflowError("Record the user's explicit print confirmation, not design approval")
     if config().get("printer_id") is None:
         raise WorkflowError("Configure and verify the target printer before approval")
     with lock("printer"):
         if confirmation_event_id:
-            from . import confirmation as confirmation_module
             confirmation_facts = confirmation_module.approval_facts(pid, jid, confirmation_event_id)
             confirmation = confirmation_facts["print_authorized"]["quote"]
         p = project_path(pid)

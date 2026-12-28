@@ -249,3 +249,59 @@ def test_retry_preserves_queue_fields_and_ignores_unrelated_active_attempt(queue
     assert retried['filament_requirements'] == old['filament_requirements']
     assert retried['force_color_match'] is True
     assert retried['mapping']['transport'] == 'bambuddy_queue'
+
+
+def test_queue_approval_requires_print_confirmation_but_not_plate_clear(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    with pytest.raises(core.WorkflowError):
+        core.approve(pid, jid, '模型看着不错')
+    receipt = core.approve(pid, jid, '确认打印这个队列任务')
+    assert receipt['plate_clear'] == 'delegated_to_bambuddy'
+    assert receipt['force_color_match'] is True
+    assert 'plate_clear_confirmed_at' not in receipt
+    assert core.read_json(jd / 'job.json')['state'] == 'approved'
+    assert core.read_json(jd / 'approval.json')['fingerprint'] == receipt['fingerprint']
+
+
+def test_queue_approval_force_color_override_rewrites_fingerprint(queue_job):
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    first = core.approve(pid, jid, '开始打印', force_color_match=False)
+    assert first['force_color_match'] is False
+    assert core.read_json(jd / 'job.json')['force_color_match'] is False
+    assert any((jd / 'ApprovalHistory').glob('*.json'))
+    second = core.approve(pid, jid, '开始打印', force_color_match=True)
+    assert second['force_color_match'] is True
+    assert second['fingerprint'] != first['fingerprint']
+
+
+def test_queue_confirmation_card_omits_plate_clear_and_does_not_expire(queue_job):
+    from printlab import confirmation
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    receipt = core.approve(pid, jid, '确认打印')
+    receipt['approved_at'] = '2025-01-01T00:00:00+00:00'
+    core.write_json(jd / 'approval.json', receipt)
+    card = confirmation.card(pid, jid)
+    assert not any(item['key'] == 'plate_clear' for item in card['missing'])
+    assert not any(item['key'] == 'print_authorized' for item in card['missing'])
+    assert card['can_approve'] is True
+
+
+def test_queue_approval_accepts_recorded_print_authorization_without_plate_clear(queue_job):
+    from printlab import confirmation
+    pid, jid, jd = queue_job['pid'], queue_job['jid'], queue_job['jd']
+    event = confirmation.record(pid, jid, {'print_authorized': True},
+        '确认打印此任务', 'test', confirmed_at=core.now())
+    receipt = core.approve(pid, jid, confirmation_event_id=event['id'])
+    assert receipt['plate_clear'] == 'delegated_to_bambuddy'
+    assert receipt['confirmation_event_id'] == event['id']
+
+
+def test_cli_approve_forwards_force_color_only_when_given(queue_job, monkeypatch):
+    from printlab import cli
+    captured = {}
+    monkeypatch.setattr(core, 'approve', lambda *a, **kw: captured.update(args=a, kwargs=kw) or {'ok': True})
+    assert cli.main(['approve', queue_job['pid'], queue_job['jid'], '--confirmation', '确认打印']) == 0
+    assert captured['kwargs'] == {'confirmation_event_id': None}
+    captured.clear()
+    assert cli.main(['approve', queue_job['pid'], queue_job['jid'], '--confirmation', '确认打印', '--no-force-color-match']) == 0
+    assert captured['kwargs'] == {'confirmation_event_id': None, 'force_color_match': False}

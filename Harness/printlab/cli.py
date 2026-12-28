@@ -204,6 +204,8 @@ def parser():
     a.add_argument("--confirmation", default="")
     a.add_argument("--confirmation-event", help="Recorded exact-task authorization and plate-clear evidence")
     a.add_argument("--plate-clear", action="store_true")
+    a.add_argument("--force-color-match", action=argparse.BooleanOptionalAction, default=None,
+                   help="Bind forced type/color/variant matching into a Bambuddy queue approval; defaults to saved config")
     d = sub.add_parser("submit")
     d.add_argument("project")
     d.add_argument("job")
@@ -444,7 +446,11 @@ def main(argv=None):
         elif a.command == "inspect-slice":
             result = core.inspect_slice(a.project, a.job, a.refresh)
         elif a.command == "approve":
-            result = core.approve(a.project, a.job, a.confirmation, a.plate_clear, confirmation_event_id=a.confirmation_event)
+            extra = {}
+            if a.force_color_match is not None:
+                extra["force_color_match"] = a.force_color_match
+            result = core.approve(a.project, a.job, a.confirmation, a.plate_clear,
+                            confirmation_event_id=a.confirmation_event, **extra)
         elif a.command == "native-check":
             from . import native
             result = native.check(a.project, a.job)
