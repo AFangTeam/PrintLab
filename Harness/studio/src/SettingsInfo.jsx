@@ -71,7 +71,7 @@ export function Connection({nativeUrl}) {
   const alternate = status?.alternate_found && status.alternate_url;
   const url = alternate || (status?.reachable && (status.active_url || status.configured_url));
   return <section className="info-card connection" aria-live="polite">
-    <strong>Bambuddy {url && !alternate && <span className="connected">{tr("已连接")}</span>}</strong>
+    <strong>Bambuddy {url && !alternate && <span className="connected">{tr("服务可达")}</span>}</strong>
     {!status ? <p>{tr("正在检查连接…")}</p> : alternate ? <>
       <b>{tr("配置端口无响应，检测到备用本机端口可达。")}</b>
       <p>{tr("确认地址后，将 Runtime/config.json 中的 bambuddy_url 改为下方地址，再重新检查。")}</p>

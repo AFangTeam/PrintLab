@@ -16,9 +16,11 @@ def capability(report):
         blockers.append('队列通道需要设备就绪为 IDLE；请核对上一盘与设备状态')
     if report.get('transport', {}).get('sdcard') is not True:
         blockers.append('设备未报告可用存储卡，文件传输条件待核对')
-    secret = core.read_json(core.ROOT / 'Runtime/private/bambuddy.json', {})
-    if not secret.get('write_api_key'):
-        blockers.append('Bambuddy 写入凭据尚未配置，需具备文件、队列和启动权限')
+    try:
+        if not bambuddy.has_write_key():
+            blockers.append('Bambuddy 写入凭据尚未配置，需具备文件、队列和启动权限')
+    except bambuddy.PrivateConfigDenied as error:
+        blockers.append(str(error))
     return {'available': not blockers, 'kind': 'bambuddy_queue', 'blockers': blockers,
             'message': '；'.join(blockers) if blockers else '可尝试通过 Bambuddy 队列发送，设备接受结果须另行读回',
             'independent_dispatch_verified': False,

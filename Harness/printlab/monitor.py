@@ -236,8 +236,9 @@ def snapshot():
                     printing=(state == 'RUNNING' and raw.get('stg_cur') in (None,0)
                               and not raw.get('awaiting_resume') and fresh(raw)),
                     controls=None, job=None, alerts=alerts(raw), slots=[])
-    except READ_ERRORS:
-        return dict(state='UNAVAILABLE', fresh=False, controls=None, job=None), {}
+    except READ_ERRORS as error:
+        return dict(state='UNAVAILABLE', fresh=False, controls=None, job=None,
+                    message=bambuddy.read_failure(error)), {}
     if state == 'OFFLINE':
         return dict(state=state, model=model, fresh=False, controls=None, job=None), {}
     try:
@@ -254,7 +255,8 @@ def snapshot():
     except READ_ERRORS:
         pass
     if not fresh(raw):
-        data.update(fresh=False, printing=False, controls=None, camera=False, job=None)
+        data.update(fresh=False, printing=False, controls=None, camera=False, job=None,
+                    message=bambuddy.stale_message(raw, monitor=True))
     data['age'] = number(age_of(raw), 1e9, -5)
     return data, raw
 

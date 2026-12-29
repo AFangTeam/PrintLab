@@ -74,16 +74,48 @@ def probe_service(timeout=1.5):
     return dict(result, message="Check Bambuddy service and configured port")
 
 
+class PrivateConfigDenied(PermissionError):
+    """Preserve the CLI failure without exposing a local path."""
+
+
+class MissingReadKey(core.WorkflowError):
+    """The setup template has no read key yet."""
+
+
+def read_failure(error):
+    if isinstance(error, (PrivateConfigDenied, MissingReadKey)):
+        return str(error)
+    if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
+        return "Bambuddy 拒绝访问。请核对只读密钥和状态读取授权。"
+    return "无法读取 Bambuddy；设备状态未知。"
+
+
+def _api_key(*, write):
+    # Read directly: Path.exists() can hide access errors on Python 3.14+.
+    try:
+        secret = json.loads((core.ROOT / "Runtime/private/bambuddy.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except PermissionError:
+        raise PrivateConfigDenied("PrintLab 无权读取 Bambuddy 私有配置。请核对安装和启动时的账户及工作区。") from None
+    return secret.get("write_api_key" if write else "read_api_key")
+
+
+def has_write_key():
+    return bool(_api_key(write=True))
+
+
 class Client:
     def __init__(self, write=False):
         cfg = core.config()
         base = service_url(cfg.get("bambuddy_url", DEFAULT_URL))
         if not base:
             raise core.WorkflowError("Invalid Bambuddy service URL")
-        secret = core.read_json(core.ROOT / "Runtime/private/bambuddy.json", {})
-        key = secret.get("write_api_key" if write else "read_api_key")
+        key = _api_key(write=write)
         if not key:
-            raise core.WorkflowError("Bambuddy write credential is not configured" if write else "Bambuddy read-only credential is not configured")
+            if write:
+                raise core.WorkflowError("Bambuddy write credential is not configured")
+            raise MissingReadKey("尚未配置 Bambuddy 只读凭据。")
         self.http = httpx.Client(base_url=base + "/api/v1/", headers={"X-API-Key": key}, timeout=15, follow_redirects=False, trust_env=False)
 
     def close(self):
@@ -106,12 +138,33 @@ class Client:
 
 
 def telemetry_age(status):
-    """last_ams_update is printer-derived, unlike time the HTTP response was fetched."""
+    """Bambuddy timestamps AMS processing, not HTTP reads or all printer activity."""
     stamp = status.get("last_ams_update")
     if not isinstance(stamp, (float, int)) or stamp <= 0:
         return None
     age = time.time() - stamp
     return age if age >= -5 else None
+
+
+def stale_message(status, *, monitor=False):
+    """Explain an already failed freshness check. Never substitute a time for dispatch."""
+    stamp = status.get("last_ams_update")
+    if monitor and status.get("stale") is True:
+        return "服务已将数据标记为过期。"
+    fallback = monitor and stamp is None and status.get("last_status_update") is not None
+    if fallback:
+        stamp = status["last_status_update"]
+    if type(stamp) not in (float, int) or not stamp > 0:
+        if fallback:
+            return "更新时间未知"
+        if status.get("ams"):
+            return "AMS 更新时间未知。请在 Bambuddy 检查 AMS 上报。"
+        return "AMS 更新时间未知。无 AMS 时请在 Bambuddy 核对设备状态。"
+    if stamp > time.time():
+        return "上报时间晚于本机时间。请核对 PrintLab 和 Bambuddy 的主机时钟。"
+    if fallback:
+        return "状态上报已超过 60 秒，请检查设备连接。"
+    return "AMS 数据已超过 60 秒。请核对上报和两端时钟。"
 
 
 def sanitize_device(raw):
@@ -151,7 +204,7 @@ def device():
         stale = age is None or age > 60
         result.update(state="online" if online else "offline", printer=printer, updated_at=core.now(),
                       telemetry_age_seconds=age, telemetry_source="AMS report; no global printer timestamp available", stale=stale,
-                      message="已连接；设备数据时间未知或已过期。" if online and stale else "设备已连接。" if online else "打印机离线；状态不可用于开始打印。")
+                      message=stale_message(raw) if online and stale else "设备已连接。" if online else "打印机离线；状态不可用于开始打印。")
         assignments, spools = [], []
         try:
             assignments = client.get("inventory/assignments")
@@ -173,8 +226,8 @@ def device():
         if single_nozzle_model(printer.get('model')):
             result['routing_evidence'].update(fts_resolution='not_applicable',
                 message='已识别单喷嘴机型，按当前 AMS 槽位与切片核对供料。')
-    except (httpx.HTTPError, core.WorkflowError, ValueError):
-        result.update(state="offline", message="无法读取 Bambuddy；设备状态未知。")
+    except (httpx.HTTPError, core.WorkflowError, ValueError) as error:
+        result.update(state="offline", message=read_failure(error))
     finally:
         if client:
             client.close()

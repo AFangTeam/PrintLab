@@ -25,6 +25,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 c
 
 Onboarding verification creates temporary Chinese-language projects and checks assignments, handoffs and the API through independent processes. Success reports `ok: true`. Sarah, Mike and task groups share one workspace; establish entry points and handoffs through the onboarding guide. Replace other guides' `./Harness/bin/printlab` with the PowerShell launcher above; subcommands/arguments remain the same.
 
+## Check Bambuddy access
+
+Use the same standard Windows account and checkout for setup, configuration and startup. Setup restricts `Runtime/private` to that account and SYSTEM. Enter the dedicated read-only key locally following [Bambuddy setup](BAMBUDDY_SETUP.md). Keep the key out of chat, command arguments and logs. A restricted agent can have different access from the workbench.
+
+From that checkout, run this command before startup or in a second PowerShell window under the same account.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 status
+```
+
+If the command can read the intended printer, the agent does not need to open the JSON. For a private configuration denial, check the account, workspace and process restrictions. Keep the ACL intact and avoid running as administrator. For an API denial, check the read key and printer status permissions in Bambuddy. For old or unknown data, see [monitoring](MONITOR.md#understanding-status-freshness).
+
 ## Install design and printing tools independently
 
 Obtain Bambu Studio, Blender, Text-to-CAD, Bambuddy and optional modeling dependencies from their original upstream sources. Follow Windows-specific installation instructions and record actual versions/executable paths. See [sources](DEPENDENCIES.md), [Text-to-CAD](CAD_SETUP.md), [Bambuddy](BAMBUDDY_SETUP.md) and [Studio](STUDIO_SETUP.md).

@@ -60,6 +60,17 @@ test('navigation, safety checks and static translation calls', () => {
   }
 });
 
+test('monitor diagnostics distinguish service reachability and unverified time', () => {
+  assert.match(read('SettingsInfo.jsx'), /tr\("服务可达"\)/);
+  assert.match(read('PrinterHome.jsx'), /tr\(r\.message\)/);
+  const backend = readFileSync(new URL('../printlab/bambuddy.py', import.meta.url), 'utf8');
+  const diagnostics = backend.slice(backend.indexOf('class PrivateConfigDenied'), backend.indexOf('def sanitize_device('));
+  assert.match(diagnostics, /def stale_message/);
+  for (const [,message] of diagnostics.matchAll(/(?:return |raise (?:PrivateConfigDenied|MissingReadKey)\()"([^"]*[一-龥][^"]*)"/g)) {
+    assert.match(dictionary[message], /^[A-Za-z]/, message);
+  }
+});
+
 test('live status link shows the reported printer model, not a fixed X2D label', () => {
   const source = read('main.jsx');
   assert.doesNotMatch(source, /\bX2D ·/);

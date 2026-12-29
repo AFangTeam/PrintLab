@@ -26,7 +26,9 @@ function reading(value,suffix=''){return value==null?'—':Math.round(value)+suf
 export function labelFor(m){
   if(m.error)return tr("连接中断");
   if(!m.row)return tr("读取状态");
-  if(!m.live&&!['OFFLINE','UNAVAILABLE','UNCONFIGURED'].includes(m.row.state))return tr("数据已过期");
+  if(m.row.state==='UNAVAILABLE'&&m.row.message)return tr("状态不可用");
+  if(!m.live&&!['OFFLINE','UNAVAILABLE','UNCONFIGURED'].includes(m.row.state))
+    return m.row.age==null?tr("时间待核实"):tr("数据已过期");
   return labels[m.row.state]||tr("状态未知");
 }
 
@@ -70,7 +72,7 @@ function Gauges({m}){
   if('chamber' in temperatures)gauges.push(['chamber',tr("腔温"),70]);
   const rack=useActiveRack(m.live?machine.active:null,gauges.length);
   return <section className="telemetry" aria-label={tr("设备温度")}>
-    <header><h2>{tr("设备温度")}</h2><button onClick={m.refresh} aria-label={tr("刷新机舱状态")} title={tr("按设备上报时间计算")}>
+    <header><h2>{tr("设备温度")}</h2><button onClick={m.refresh} aria-label={tr("刷新机舱状态")} title={tr("按 AMS 或状态上报时间计算")}>
       <RefreshCw size={12}/>{m.live?reading(m.age,(" " + tr("秒前"))):tr("重新读取")}
     </button></header>
     {!gauges.length?<p className="empty-metrics">{tr("暂无温度读数")}</p>:
@@ -195,6 +197,7 @@ function Readout({m,onDiagnose}){
         <div><span>{tr("预计完成")}</span><strong>{clock(m.at+r.remaining*60000)}</strong></div></>}
     </div>}
     {note&&<p>{note}</p>}
+    {!m.live&&!m.error&&r.message&&<p>{tr(r.message)}</p>}
     {m.live&&r.state==='RUNNING'&&r.stage&&r.stage!=='Printing'&&<p>{r.stage}</p>}
     {m.live&&r.task&&!job&&<p>{tr("当前任务未关联到可核实的切片模型")}</p>}
     {!m.live&&r.state==='UNCONFIGURED'&&<a className="monitor-link" href="#/onboarding">{tr("连接打印机")} <ArrowUpRight size={16}/></a>}

@@ -177,12 +177,27 @@ def bambuddy_status():
     return bambuddy.probe_service()
 
 
+def _device_status():
+    # Keep permission errors fatal in CLI, planning and approval workflows.
+    try:
+        return bambuddy.device()
+    except bambuddy.PrivateConfigDenied as error:
+        return dict(state="offline", printer=None, updated_at=None, access_denied=True, message=str(error))
+
+
+def _inventory_status():
+    try:
+        return bambuddy.inventory()
+    except bambuddy.PrivateConfigDenied as error:
+        return dict(state="unavailable", items=[], updated_at=None, access_denied=True, message=str(error))
+
+
 @app.get('/api/onboarding')
 def onboarding_status():
     from . import onboarding
     with ThreadPoolExecutor(max_workers=2) as pool:
-        device = pool.submit(bambuddy.device)
-        inventory = pool.submit(bambuddy.inventory)
+        device = pool.submit(_device_status)
+        inventory = pool.submit(_inventory_status)
         return {**onboarding.view(device.result(), inventory.result()), "default_language": onboarding.get_ui_language()}
 
 
@@ -491,7 +506,7 @@ def shopping(project: str | None = None):
 
 @app.get("/api/device")
 def device():
-    return bambuddy.device()
+    return _device_status()
 
 
 @app.get("/api/overview")
@@ -499,7 +514,7 @@ def overview():
     from . import onboarding
     projects = _tagged_projects(tags.read())
     with ThreadPoolExecutor(max_workers=2) as pool:
-        a, b = pool.submit(bambuddy.device), pool.submit(bambuddy.inventory)
+        a, b = pool.submit(_device_status), pool.submit(_inventory_status)
         device, inventory = a.result(), b.result()
     counts = {s: sum(p.get("status") == s for p in projects) for s in ("designing", "awaiting_review", "printing", "completed")}
     counts["total"] = len(projects)
