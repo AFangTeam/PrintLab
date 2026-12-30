@@ -23,7 +23,8 @@ def verify_monitor_delay(browser, base):
     """Hold a browser poll while the last report is still within the 60-second window."""
     page = browser.new_page(locale='zh-CN')
     page.clock.install()
-    row = {'state': 'IDLE', 'age': 15, 'fresh': True, 'model': 'P2S'}
+    row = {'state': 'IDLE', 'age': 15, 'fresh': True, 'model': 'P2S', 'ticket': 'test-only',
+           'controls': {'light': {'state': 'off', 'enabled': True}}}
     pending = []
 
     def observe(route):
@@ -37,12 +38,15 @@ def verify_monitor_delay(browser, base):
         page.goto(base + '/#/printer', wait_until='networkidle')
         panel = page.locator('.printer-home')
         expect(panel).to_have_attribute('data-live', 'true')
+        light = panel.locator('.monitor-switch[data-target="light"]')
+        expect(light).to_be_enabled()
         row.clear()
         with page.expect_request('**/api/monitor'):
             page.clock.fast_forward(15000)
         expect(panel.locator('.monitor-state')).to_contain_text('页面刷新延迟')
         expect(panel).to_have_attribute('data-live', 'false')
         expect(page.locator('.live-link')).to_contain_text('页面刷新延迟')
+        expect(light).to_be_disabled()
         assert pending
         pending[-1].fulfill(json={'state': 'IDLE', 'age': 75, 'fresh': False, 'model': 'P2S'})
         expect(panel.locator('.monitor-state')).to_contain_text('数据已过期')
