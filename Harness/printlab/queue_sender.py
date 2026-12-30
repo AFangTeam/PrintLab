@@ -19,7 +19,7 @@ def capability(report):
     try:
         if not bambuddy.has_write_key():
             blockers.append('Bambuddy 写入凭据尚未配置，需具备文件、队列和启动权限')
-    except bambuddy.PrivateConfigDenied as error:
+    except (bambuddy.PrivateConfigDenied, bambuddy.InvalidPrivateConfig) as error:
         blockers.append(str(error))
     return {'available': not blockers, 'kind': 'bambuddy_queue', 'blockers': blockers,
             'message': '；'.join(blockers) if blockers else '可尝试通过 Bambuddy 队列发送，设备接受结果须另行读回',

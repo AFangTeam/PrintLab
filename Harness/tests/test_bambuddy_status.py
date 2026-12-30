@@ -96,6 +96,24 @@ def test_unconfigured_read_key_never_uses_write_key(desk, exists):
     assert not calls
 
 
+@pytest.mark.parametrize('content', ['[]', 'null', '"private-fixture"', '{broken',
+                                     '{"read_api_key":["private-fixture"],"write_api_key":"forbidden"}'])
+def test_invalid_private_settings_keep_the_workbench_available(desk, content):
+    api, _, private, calls = desk
+    private.write_text(content, encoding='utf-8')
+    for route in ('device', 'monitor', 'overview', 'onboarding'):
+        response = api.get('/api/' + route)
+        assert response.status_code == 200
+        assert not any(value in response.text for value in ('private-fixture', 'forbidden', 'bambuddy.json'))
+        if route in ('device', 'monitor'):
+            row = response.json()
+            assert row['state'] in ('offline', 'UNAVAILABLE') and '格式' in row['message']
+            assert not row.get('fresh') and not row.get('ticket') and not row.get('access_denied')
+    assert not calls
+    core.write_json(private, {'read_api_key': 'fixture-read'})
+    assert api.get('/api/monitor').json()['fresh']
+
+
 @pytest.mark.parametrize('code', [401, 403, 503])
 def test_http_failure_is_not_a_local_file_or_timestamp_failure(desk, code):
     api, live, _, _ = desk
@@ -173,9 +191,14 @@ def test_prepared_freshness_still_requires_ams_without_approval_or_send(setup, a
     assert not any((setup[1] / f).exists() for f in ('approval.json', 'dispatch.json'))
 
 
-def test_unreadable_private_file_blocks_queue_check_without_a_ticket(queue_setup, monkeypatch):
+@pytest.mark.parametrize('invalid,clue', [(False, '账户'), (True, '格式')])
+def test_unusable_private_file_blocks_queue_check_without_a_ticket(queue_setup, monkeypatch, invalid, clue):
     client, _, folder = queue_setup
-    deny_private_read(monkeypatch, core.ROOT / 'Runtime/private/bambuddy.json')
+    private = core.ROOT / 'Runtime/private/bambuddy.json'
+    if invalid:
+        core.write_json(private, {'write_api_key': ['private detail']})
+    else:
+        deny_private_read(monkeypatch, private)
     monkeypatch.setenv('PRINTLAB_STUDIO_PORT', '8018')
     origin = 'http://127.0.0.1:8018'
     api = TestClient(app, base_url=origin)
@@ -184,7 +207,7 @@ def test_unreadable_private_file_blocks_queue_check_without_a_ticket(queue_setup
     assert response.status_code == 200 and 'private detail' not in response.text
     report = response.json()
     assert not report['ready'] and 'check_token' not in report
-    assert any(c['id'] == 'sender' and '账户' in c['message'] for c in report['blockers'])
+    assert any(c['id'] == 'sender' and clue in c['message'] for c in report['blockers'])
     assert not client.posts and not (folder / 'approval.json').exists() and not (folder / 'dispatch.json').exists()
 
 

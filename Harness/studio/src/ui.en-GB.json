@@ -366,6 +366,7 @@
   "已连接；设备数据时间未知或已过期。": "Connected. The telemetry timestamp is missing or out of date.",
   "设备已连接。": "Printer connected.",
   "PrintLab 无权读取 Bambuddy 私有配置。请核对安装和启动时的账户及工作区。": "PrintLab cannot read the private Bambuddy settings. Check that setup and startup use the same account and workspace.",
+  "Bambuddy 私有配置格式有误。请在本机核对 JSON 对象和密钥字段。": "Invalid private Bambuddy settings. Check the JSON object and key fields locally.",
   "尚未配置 Bambuddy 只读凭据。": "The Bambuddy read-only key is missing.",
   "Bambuddy 拒绝访问。请核对只读密钥和状态读取授权。": "Bambuddy denied access. Check the read-only key and its printer status permissions.",
   "AMS 更新时间未知。请在 Bambuddy 检查 AMS 上报。": "AMS update time unknown. Check AMS reports in Bambuddy.",

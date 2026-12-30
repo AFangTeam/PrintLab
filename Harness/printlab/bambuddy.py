@@ -78,12 +78,17 @@ class PrivateConfigDenied(PermissionError):
     """Preserve the CLI failure without exposing a local path."""
 
 
+class InvalidPrivateConfig(core.WorkflowError):
+    def __init__(self):
+        super().__init__("Bambuddy 私有配置格式有误。请在本机核对 JSON 对象和密钥字段。")
+
+
 class MissingReadKey(core.WorkflowError):
     """The setup template has no read key yet."""
 
 
 def read_failure(error):
-    if isinstance(error, (PrivateConfigDenied, MissingReadKey)):
+    if isinstance(error, (PrivateConfigDenied, InvalidPrivateConfig, MissingReadKey)):
         return str(error)
     if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
         return "Bambuddy 拒绝访问。请核对只读密钥和状态读取授权。"
@@ -106,7 +111,14 @@ def _api_key(*, write):
         return None
     except PermissionError:
         raise PrivateConfigDenied("PrintLab 无权读取 Bambuddy 私有配置。请核对安装和启动时的账户及工作区。") from None
-    return secret.get("write_api_key" if write else "read_api_key")
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise InvalidPrivateConfig() from None
+    if not isinstance(secret, dict):
+        raise InvalidPrivateConfig()
+    key = secret.get("write_api_key" if write else "read_api_key")
+    if key is not None and not isinstance(key, str):
+        raise InvalidPrivateConfig()
+    return key
 
 
 def has_write_key():
