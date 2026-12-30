@@ -71,10 +71,12 @@ def test_install_stages(installer, monkeypatch, args):
 
 
 @pytest.mark.parametrize('stage, clue', [('scripts/requirements.lock', 'PyPI'),
+                                        ('./Harness[models]', 'without --models'),
                                         ('scripts/install_inspector.py', 'scripts/install_inspector.py')])
 def test_install_failure_names_the_recovery_step(installer, monkeypatch, stage, clue):
     setup, commands = installer
-    monkeypatch.setattr(sys, 'argv', ['setup.py'])
+    args = ['--models'] if stage == './Harness[models]' else []
+    monkeypatch.setattr(sys, 'argv', ['setup.py', *args])
 
     def fail_at(command, *rest):
         commands.append(command)

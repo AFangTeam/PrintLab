@@ -46,7 +46,11 @@ def main():
         raise SystemExit('Python dependencies failed. Check the pip error above, Python version and '
                          'access to your package index (usually PyPI) from this terminal or sandbox.') from None
     if args.models:
-        run([str(python), '-m', 'pip', 'install', '-e', './Harness[models]'])
+        try:
+            run([str(python), '-m', 'pip', 'install', '-e', './Harness[models]'])
+        except subprocess.CalledProcessError:
+            raise SystemExit('CadQuery installation failed. Check the pip error above. '
+                             'For the workbench alone, rerun setup without --models.') from None
     else:
         run([str(python), '-m', 'pip', 'install', '--no-deps', '-e', './Harness'])
     run([str(python), '-m', 'pip', 'check'])
