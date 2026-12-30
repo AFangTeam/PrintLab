@@ -53,7 +53,9 @@ PrintLab 是阿方（Eric）在 E41 视频中使用的 3D 打印工作台与协�
 
 首次启动进入**打印机**，从侧栏打开**项目**，你会看到空的项目列表，打印机也处于未配置状态。
 
-把仓库链接和下面这段话发给具有本机终端、文件读写能力的 Codex 或其他 Agent。
+**先试工作台**。准备 Python 3.11+、Node.js 22+（含 npm）和浏览器，首次安装需联网下载依赖。用 [Release 压缩包](https://github.com/AFangTeam/PrintLab/releases/latest) 可以省去 Git，手动安装也不需要 Codex。看打印机状态时再接入已有的 [Bambuddy 服务](docs/BAMBUDDY_SETUP.md)，切片时再装 Bambu Studio。
+
+只想试用时，可以告诉 Codex「请安装 https://github.com/AFangTeam/PrintLab 并验证工作台，先不建团队、不连打印机」。如果还要**一起建团队**，把下面这段话发给能操作本机终端和文件的 Codex 或其他 Agent。
 
 > 请安装 https://github.com/AFangTeam/PrintLab 并按仓库的 Agent 指南配置好我的工作台和团队。
 
@@ -70,7 +72,9 @@ Agent 按主人语言执行 `printlab onboarding language zh-CN` 或 `en-GB`，�
 
 观众的聊天、网页操作与分工示例见 [交互指南](docs/GETTING_STARTED.md)。Agent 的执行步骤与完成标准见 [接手指南](docs/AGENT_START.md)。
 
-想自己安装，可以使用 Python 3.11+ 与 Node.js 22+，在终端执行以下命令。
+默认安装包括独立的打印文件检查器。支持 `--workbench-only` 的版本可以在 setup 命令末尾加上这个参数，把检查器推迟到打印检查前再装。启动命令不变。
+
+**macOS** 已装 Git 时可以这样安装。Windows 请直接看下方 PowerShell 命令。
 
 ```bash
 git clone https://github.com/AFangTeam/PrintLab.git
@@ -81,7 +85,7 @@ bash scripts/start.sh
 
 打开 <http://127.0.0.1:8018>。安装程序生成空工作空间与本机配置，重复运行会保留已有配置。系统 Python 版本较旧时，用 `PRINTLAB_PYTHON=/你的/python3路径 bash scripts/setup.sh` 指定解释器。详细步骤见 [安装指南](docs/SETUP.md)。
 
-也可以从 [Release](https://github.com/AFangTeam/PrintLab/releases/latest) 下载 `PrintLab.zip`。解压得到 `PrintLab/` 文件夹，在 Codex 中打开，或执行以下命令。
+也可以从 [Release](https://github.com/AFangTeam/PrintLab/releases/latest) 下载 `PrintLab.zip`。解压得到 `PrintLab/` 文件夹，在 Codex 中打开，也可以在 macOS 上执行以下命令。
 
 ```bash
 curl -fL -o PrintLab.zip https://github.com/AFangTeam/PrintLab/releases/latest/download/PrintLab.zip
@@ -91,7 +95,7 @@ bash scripts/setup.sh
 bash scripts/start.sh
 ```
 
-Windows 用户在 PowerShell 中运行以下命令。安装 Python 3.11+ 和 Node.js 22+ 后，打开仓库目录。
+**Windows** 解压后，在含有 `scripts` 的目录打开 PowerShell。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1

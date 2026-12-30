@@ -53,7 +53,9 @@ By AFang EricFang. Video language: Chinese. For current dispatch capabilities, u
 
 Start in **Printer** and open **Projects** from the rail. The gallery is empty and the printer is unconfigured until you add your own.
 
-Give the repository URL and this prompt to Codex or another agent with local terminal and filesystem access.
+**Try the workbench first.** You need Python 3.11+, Node.js 22+ with npm, a browser and package downloads. The [release ZIP](https://github.com/AFangTeam/PrintLab/releases/latest) works without Git or Codex. Add [Bambuddy](docs/BAMBUDDY_SETUP.md) for printer status and Bambu Studio for slicing. You can reuse a running Bambuddy service.
+
+For a quick start with an agent, ask it to install and verify only the workbench, leaving team setup and printer credentials for later. For the workbench **and team**, give Codex or another local agent this prompt.
 
 > Install https://github.com/AFangTeam/PrintLab and set up my workbench and team following the repository’s agent guide.
 
@@ -68,7 +70,9 @@ Read AGENTS.md and [the agent guide](docs/AGENT_START.md). Use one persistent wo
 
 The repository includes a [PrintLab skill](.agents/skills/printlab/SKILL.md) and a [first-run checklist](docs/FIRST_RUN.md). The interaction guide explains what happens in chat, what happens in the web workbench, and how roles exchange project context. The agent guide provides executable setup steps and completion checks. [User interaction guide](docs/GETTING_STARTED.md) · [Agent onboarding guide](docs/AGENT_START.md)
 
-For a manual installation, prepare Python 3.11+ and Node.js 22+, then run the following commands.
+Setup includes the independent print-file inspector by default. On versions supporting `--workbench-only`, append it to the setup command to defer that download until print checks. Start the workbench with the same start command either way.
+
+**macOS** with Git (for Windows use the PowerShell commands below)
 
 ```bash
 git clone https://github.com/AFangTeam/PrintLab.git
@@ -79,7 +83,7 @@ bash scripts/start.sh
 
 Open <http://127.0.0.1:8018>. Setup creates an empty workspace and local configuration. Running it again preserves existing settings. If the system Python is too old, select an interpreter with `PRINTLAB_PYTHON=/path/to/python3 bash scripts/setup.sh`.
 
-You can also download `PrintLab.zip` from a release. Extract it and open the resulting `PrintLab/` folder in Codex, or use these commands. [Latest release](https://github.com/AFangTeam/PrintLab/releases/latest)
+You can also download `PrintLab.zip` from a release. Extract it and open the resulting `PrintLab/` folder in Codex, or use these macOS commands. [Latest release](https://github.com/AFangTeam/PrintLab/releases/latest)
 
 ```bash
 curl -fL -o PrintLab.zip https://github.com/AFangTeam/PrintLab/releases/latest/download/PrintLab.zip
@@ -91,7 +95,7 @@ bash scripts/start.sh
 
 [Installation guide](docs/SETUP.md) · [Language coverage and contribution policy](docs/LANGUAGE.md)
 
-On Windows, install Python 3.11+ and Node.js 22+, open PowerShell in the repository folder, and run these commands.
+**Windows** — extract the ZIP and open PowerShell in the folder containing `scripts`.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1

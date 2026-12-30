@@ -19,6 +19,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--models', action='store_true',
                         help='Also install CadQuery for STEP import and parametric builds')
+    parser.add_argument('--workbench-only', action='store_true',
+                        help='Defer the independent print-file inspector until you need print checks')
     args = parser.parse_args()
     os.environ['PRINTLAB_ROOT'] = str(ROOT)
     os.environ.pop('PYTHONPATH', None)
@@ -38,7 +40,11 @@ def main():
     python = environment / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
     if not python.is_file():
         run([sys.executable, '-m', 'venv', str(environment)])
-    run([str(python), '-m', 'pip', 'install', '--require-hashes', '-r', 'scripts/requirements.lock'])
+    try:
+        run([str(python), '-m', 'pip', 'install', '--require-hashes', '-r', 'scripts/requirements.lock'])
+    except subprocess.CalledProcessError:
+        raise SystemExit('Python dependencies failed. Check the pip error above, Python version and '
+                         'access to your package index (usually PyPI) from this terminal or sandbox.') from None
     if args.models:
         run([str(python), '-m', 'pip', 'install', '-e', './Harness[models]'])
     else:
@@ -51,7 +57,15 @@ def main():
     npm_install.install(npm_command, ROOT / 'Harness/studio')
     run([*npm_command, 'run', 'build'], ROOT / 'Harness/studio')
     run([str(python), '-X', 'utf8', 'scripts/init_workspace.py'])
-    run([str(python), '-X', 'utf8', 'scripts/install_inspector.py'])
+    install_inspector = f'{python.relative_to(ROOT).as_posix()} scripts/install_inspector.py'
+    if args.workbench_only:
+        print(f'Inspector setup skipped. Before print checks, install it if missing: {install_inspector}')
+    else:
+        try:
+            run([str(python), '-X', 'utf8', 'scripts/install_inspector.py'])
+        except subprocess.CalledProcessError:
+            raise SystemExit('Workbench built. The independent print-file inspector failed to install. '
+                             f'Resolve the error above, then retry just this step: {install_inspector}') from None
     if not args.models:
         print('For STEP import and parametric models, rerun setup with --models. Blender is installed separately.')
     print('PrintLab installed. Run scripts/start.ps1 on Windows or bash scripts/start.sh on macOS.')

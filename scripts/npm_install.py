@@ -22,5 +22,5 @@ def install(command, directory):
         if result.returncode == 0:
             return
         if attempt or not NETWORK_ERROR.search(result.stderr):
-            raise SystemExit(f'npm ci failed in {directory}. Resolve the npm error above and rerun setup.')
+            raise SystemExit(f'npm ci failed in {directory}. Resolve the npm error above and retry this step.')
         print('npm download interrupted. Retrying once using the same lock and verified cache.', flush=True)

@@ -380,6 +380,7 @@
   "状态不可用": "Status unavailable",
   "按 AMS 或状态上报时间计算": "Based on the AMS or status report time",
   "打印机离线；状态不可用于开始打印。": "Printer offline. Its status is unavailable for print approval.",
+  "连接 Bambuddy 被拒绝。请核对当前进程或沙箱的网络权限。": "Connection to Bambuddy denied. Check the network permissions of this process or sandbox.",
   "无法读取 Bambuddy；设备状态未知。": "Bambuddy is unavailable. Printer status is unknown.",
   "连接 Bambuddy 并配置打印机后，这里会显示已捕获的打印历史。": "Connect Bambuddy and add a printer to see captured print history.",
   "已读取 Bambuddy 保存的全部分页记录。账号旧历史导入已排除在本轮开发范围外。": "All pages of the Bambuddy archive were read. Earlier Bambu Cloud history is outside this archive.",

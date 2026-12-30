@@ -87,6 +87,14 @@ def read_failure(error):
         return str(error)
     if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
         return "Bambuddy 拒绝访问。请核对只读密钥和状态读取授权。"
+    if isinstance(error, httpx.ConnectError):
+        # A blocked socket can look like a missing printer. Never expose the URL or exception text.
+        seen = set()
+        while error is not None and id(error) not in seen:
+            if isinstance(error, PermissionError):
+                return "连接 Bambuddy 被拒绝。请核对当前进程或沙箱的网络权限。"
+            seen.add(id(error))
+            error = error.__cause__ or error.__context__
     return "无法读取 Bambuddy；设备状态未知。"
 
 

@@ -186,3 +186,23 @@ def test_unreadable_private_file_blocks_queue_check_without_a_ticket(queue_setup
     assert not report['ready'] and 'check_token' not in report
     assert any(c['id'] == 'sender' and '账户' in c['message'] for c in report['blockers'])
     assert not client.posts and not (folder / 'approval.json').exists() and not (folder / 'dispatch.json').exists()
+
+
+@pytest.mark.parametrize('cause,denied', [(PermissionError(1, 'private detail'), True),
+                                           (ConnectionRefusedError(61, 'private detail'), False)])
+def test_network_restriction_is_distinct_from_config_denial(desk, monkeypatch, cause, denied):
+    api, _, _, _ = desk
+
+    def fail(client, path):
+        try:
+            raise OSError('private detail') from cause
+        except OSError as lower:
+            raise httpx.ConnectError('private detail') from lower
+
+    monkeypatch.setattr(bambuddy.Client, 'get', fail)
+    for endpoint in ('device', 'monitor'):
+        row = api.get('/api/' + endpoint).json()
+        assert row['state'] in ('offline', 'UNAVAILABLE') and not row.get('ticket')
+        assert not row.get('access_denied') and not row.get('fresh')
+        assert ('网络权限' in row['message']) == denied
+        assert not any(s in str(row) for s in ('private detail', 'fixture-read', 'bambuddy.json'))

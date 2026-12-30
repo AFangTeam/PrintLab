@@ -23,12 +23,12 @@ Record the user's choice, specific missing capabilities and fallback. Do not rep
 
 ## Verify devices and filament
 
-Connect the printer in the user's independent Bambuddy service. Credentials belong in `Runtime/private/bambuddy.json`; see `BAMBUDDY_SETUP.md`. Read existing service configuration first. Device discovery uses read-only APIs.
+Connect the printer in the user's independent Bambuddy service. Before entering a read key or running discovery, confirm the actual service and `bambuddy_url` in `Runtime/config.json`. Follow [Bambuddy setup](BAMBUDDY_SETUP.md) to enter the key locally. Substitute that same verified URL and the discovered printer ID below. Device discovery uses read-only APIs.
 
 ```bash
 ./Harness/bin/printlab onboarding discover
 ./Harness/bin/printlab workspace connection
-./Harness/bin/printlab workspace connect --url http://127.0.0.1:8017 --printer-id 1 --expect-sha CURRENT_CONFIG_HASH
+./Harness/bin/printlab workspace connect --url VERIFIED_URL --printer-id PRINTER_ID --expect-sha CURRENT_CONFIG_HASH
 ./Harness/bin/printlab workspace show device
 ./Harness/bin/printlab onboarding adopt-device --expect-sha CURRENT_DEVICE_HASH
 ./Harness/bin/printlab status

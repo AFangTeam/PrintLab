@@ -18,9 +18,11 @@ During design, read `printlab colors get PROJECT_ID` before proposing materials.
 
 Identify the OS first. On Windows, install with `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup.ps1` and start with the same invocation of `scripts/start.ps1`. In Bash examples below, replace `./Harness/bin/printlab` with `powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1`, and `Runtime/venv/bin/python` with `Runtime/venv/Scripts/python.exe`. See the [Windows guide](WINDOWS.md).
 
+For a workbench-only request, use `--workbench-only` if this checkout's `scripts/setup.py` supports it. In that case a missing independent print-file inspector in `doctor` is expected. Stop after the workbench checks below. Leave team creation, additional tools and device credentials for a request that needs them.
+
 1. Inspect the current directory and existing installations. Continue an existing workspace. For a new installation, use the user's chosen path; `~/PrintLab` is a possible default, but inspect any existing directory before using it.
 2. Clone `https://github.com/AFangTeam/PrintLab.git` or download `PrintLab.zip` from an explicit release. Point the agent workspace at the actual repository root.
-3. Check `python3 --version`, `node --version` and `npm --version`. Python 3.11+ and Node.js 22+ are required. If the system interpreter is too old, set `PRINTLAB_PYTHON` to a suitable installed interpreter. Obtain missing runtimes from official sources.
+3. Check `python3 --version` (`py -3 --version` or `python --version` on Windows), `node --version` and `npm --version` (`npm.cmd --version` on Windows). Python 3.11+ and Node.js 22+ are required. If the system interpreter is too old, set `PRINTLAB_PYTHON` to a suitable installed interpreter. Obtain missing runtimes from official sources.
 4. Run `bash scripts/setup.sh` on Mac or the Windows equivalent. Expect a virtual environment, `Harness/studio/dist/index.html`, local configuration and `Context/team.md`.
 5. Run onboarding verification below. It uses temporary workspaces and real CLI subprocesses to check project creation, assignments, handoffs, rereading and the API. The final JSON must report `ok: true`.
 

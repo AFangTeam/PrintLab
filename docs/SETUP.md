@@ -6,7 +6,7 @@ Use the [Windows guide](WINDOWS.md) on Windows. The commands below target Mac.
 
 ## Prerequisites
 
-macOS 14+, Python 3.11+, Node.js 22+ (including npm), Git and an agent with local terminal/filesystem access. Install the workbench first, then add modeling and device connections individually. Original-author links are listed in `DEPENDENCIES.md`.
+macOS 14+, Python 3.11+, Node.js 22+ (including npm) and a browser. Git is only needed to clone. You can also extract the release ZIP and start at the setup command. An agent is optional. Install the workbench first, then add modeling and device connections individually. Original-author links are listed in `DEPENDENCIES.md`.
 
 ## Install the workbench
 
@@ -18,6 +18,8 @@ bash scripts/start.sh
 ```
 
 Open <http://127.0.0.1:8018>. The service stops when its terminal exits. If port 8018 is occupied, identify the existing service to avoid two workbenches writing the same records. A separate workspace can use `bash scripts/start.sh --port 18018`. Setup creates a local Python environment, downloads workbench dependencies from PyPI/npm, builds the web application and initializes empty local configuration.
+
+To defer the independent print-file inspector, run `bash scripts/setup.sh --workbench-only` instead of the default setup. After a deferred or failed inspector install, run `Runtime/venv/bin/python scripts/install_inspector.py` and check `offline_inspector` in `./Harness/bin/printlab doctor` before print checks. No workbench reinstall is needed.
 
 If Python is too old, install Python 3.11+ and run `PRINTLAB_PYTHON=/path/to/python3 bash scripts/setup.sh` with the actual interpreter path. After setup, run `./Harness/bin/printlab doctor`.
 
@@ -38,9 +40,9 @@ Create an empty project, then use the actual returned ID in the second command:
 
 Complete the [first-run interview](FIRST_RUN.md). Independent installation, URLs, read permissions and API checks are described in [Bambuddy setup](BAMBUDDY_SETUP.md).
 
-1. Install Bambuddy independently from its original project, start it using upstream instructions and add the user's printer. It manages connections, inventory and history.
+1. Reuse a running Bambuddy service or install it independently and add the user's printer. Confirm its actual address in `Runtime/config.json` (`bambuddy_url`) before entering a key. The example port 8017 can differ from the service port.
 2. Create a read-only API key in Bambuddy and obtain its printer ID. Store the key as `read_api_key` in `Runtime/private/bambuddy.json`, with mode 600 on Mac. Configure a properly scoped `write_api_key` only when actual sending is needed.
-3. Set `bambuddy_url` and `printer_id` in `Runtime/config.json`. The default URL is `http://127.0.0.1:8017`; use the actual service address.
+3. Set `printer_id` in `Runtime/config.json` to the confirmed ID.
 4. Update `Library/Devices/X2D/device.json`, checking model, nozzle, plate, AMS/external feeding and FTS. This legacy path does not mean the user owns an X2D; the record must describe their actual printer.
 5. Run `./Harness/bin/printlab status` and `./Harness/bin/printlab materials`. Verify identity, current state and material mappings; save results in `Library/Devices/X2D/installed.md`.
 

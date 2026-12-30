@@ -79,9 +79,10 @@ def main():
                 sockets.append(listening_socket(host, port))
             except OSError as error:
                 if host == '127.0.0.1':
-                    p.exit(1, f'Cannot listen on {host}:{port}: {error}. '
-                           'Check the existing service before starting another workbench; '
-                           'use --port for a separate workspace.\n')
+                    hint = ('Check local network permissions for this process or sandbox. '
+                            if isinstance(error, PermissionError) else '')
+                    p.exit(1, f'Cannot listen on {host}:{port}: {error}. {hint}'
+                           'Check for an existing service or use --port for a separate workspace.\n')
                 print('Private Tailscale address not available; restart when network returns.',flush=True)
         config=uvicorn.Config(module,loop='asyncio',host='127.0.0.1',port=port,proxy_headers=False)
         uvicorn.Server(config).run(sockets=sockets)
