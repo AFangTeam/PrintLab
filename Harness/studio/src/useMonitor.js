@@ -82,7 +82,9 @@ export function useMonitor(){
   const row=observation?.row;
   const elapsed=observation?Math.max(0,(now-observation.at)/1000):Infinity;
   const age=row?.age==null?null:Math.max(0,row.age+elapsed);
-  const live=!!row?.fresh&&age!=null&&age<=60&&elapsed<14&&!error;
+  const reportFresh=!!row?.fresh&&age!=null&&age<=60;
+  const live=reportFresh&&elapsed<14&&!error;
+  const refreshDelayed=reportFresh&&!live&&!error;
   const readonly=observation?.readonly??!isDirect();
   const canControl=live&&!readonly&&!!row.ticket&&!busy;
 
@@ -114,7 +116,7 @@ export function useMonitor(){
       clearTimeout(timer);refresh();
     }
   }
-  return {row,now,at:observation?.at,live,age,readonly,error,canControl,busy,toggle,feedback,refresh};
+  return {row,now,at:observation?.at,live,refreshDelayed,age,readonly,error,canControl,busy,toggle,feedback,refresh};
 }
 
 export function useCamera(){

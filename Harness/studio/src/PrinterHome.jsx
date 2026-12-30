@@ -27,6 +27,7 @@ export function labelFor(m){
   if(m.error)return tr("连接中断");
   if(!m.row)return tr("读取状态");
   if(m.row.state==='UNAVAILABLE'&&m.row.message)return tr("状态不可用");
+  if(m.refreshDelayed)return tr("页面刷新延迟");
   if(!m.live&&!['OFFLINE','UNAVAILABLE','UNCONFIGURED'].includes(m.row.state))
     return m.row.age==null?tr("时间待核实"):tr("数据已过期");
   return labels[m.row.state]||tr("状态未知");

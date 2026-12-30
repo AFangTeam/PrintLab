@@ -19,6 +19,38 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def verify_monitor_delay(browser, base):
+    """Hold a browser poll while the last report is still within the 60-second window."""
+    page = browser.new_page(locale='zh-CN')
+    page.clock.install()
+    row = {'state': 'IDLE', 'age': 15, 'fresh': True, 'model': 'P2S'}
+    pending = []
+
+    def observe(route):
+        if row:
+            route.fulfill(json=row)
+        else:
+            pending.append(route)
+
+    page.route('**/api/monitor', observe)
+    try:
+        page.goto(base + '/#/printer', wait_until='networkidle')
+        panel = page.locator('.printer-home')
+        expect(panel).to_have_attribute('data-live', 'true')
+        row.clear()
+        with page.expect_request('**/api/monitor'):
+            page.clock.fast_forward(15000)
+        expect(panel.locator('.monitor-state')).to_contain_text('页面刷新延迟')
+        expect(panel).to_have_attribute('data-live', 'false')
+        expect(page.locator('.live-link')).to_contain_text('页面刷新延迟')
+        assert pending
+        pending[-1].fulfill(json={'state': 'IDLE', 'age': 75, 'fresh': False, 'model': 'P2S'})
+        expect(panel.locator('.monitor-state')).to_contain_text('数据已过期')
+        expect(panel).to_have_attribute('data-live', 'false')
+    finally:
+        page.close()
+
+
 def verify_project_creation(page, base, workspace, output):
     """Only exercise the local disposable workspace. Drop one committed response."""
     page.goto(base + '/#/overview')
@@ -251,6 +283,7 @@ def main():
                 raise RuntimeError('Server startup timed out')
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
+                verify_monitor_delay(browser, base)
                 page = browser.new_page(locale='zh-CN', viewport={'width': 1440, 'height': 1000})
                 failures = []
                 page.on('pageerror', lambda error: failures.append(str(error)))

@@ -4,7 +4,7 @@ Printer opens at `#/printer`. Select Print History to review captured jobs. A fr
 
 ## Reading the chamber
 
-The monitor polls local status every five seconds. Check freshness before interpreting progress, layer, temperatures and remaining time. A matched job links to its project and revision. The lit ring indicates the current height. Tool movement uses a reported position, a replay of available slice segments or a labelled simulated sweep. Only the camera view shows a device image, when available.
+The visible page polls local status every five seconds. Polling pauses in a hidden tab and resumes when you return. “Refresh delayed” means the last report is still within its age limit but the page has received no new reading for at least 14 seconds. Controls stay disabled. Refresh the page and check the local workbench connection if the delay persists. Check freshness before interpreting progress, layer, temperatures and remaining time. A matched job links to its project and revision. The lit ring indicates the current height. Tool movement uses a reported position, a replay of available slice segments or a labelled simulated sweep. Only the camera view shows a device image, when available.
 
 AMS groups and the external feed reflect reported slots. Missing data does not establish filament identity or quantity. Stale readings do not confirm completion. Inspect the actual plate before authorizing the next job.
 

@@ -33,7 +33,9 @@ For monitoring, reuse your Bambuddy service or follow its [Windows installer gui
 
 Use the same standard Windows account and checkout for setup, configuration and startup. Setup restricts `Runtime/private` to that account and SYSTEM. Enter the dedicated read-only key locally following [Bambuddy setup](BAMBUDDY_SETUP.md). Keep the key out of chat, command arguments and logs. A restricted agent can have different access from the workbench.
 
-From that checkout, run this command before startup or in a second PowerShell window under the same account.
+Check `doctor`'s `root` locally. If `$env:PRINTLAB_ROOT` points elsewhere, the CLI may read a different workspace from `start.ps1`. Keep paths and full output private.
+
+From the intended checkout, run this command before startup or in a second PowerShell window under the same account. Check `device.state` and the message even if the command exits successfully.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Harness\bin\printlab.ps1 status
