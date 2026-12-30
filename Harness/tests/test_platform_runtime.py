@@ -8,6 +8,28 @@ import sys
 from printlab import core, platforms
 
 
+def test_status_without_a_writable_temp_directory(tmp_path):
+    # A clean interpreter catches import-time probes hidden by pytest's module cache.
+    probe = '''
+import tempfile
+
+def denied():
+    raise FileNotFoundError("No usable temporary directory")
+
+tempfile.gettempdir = denied
+from printlab import cli
+raise SystemExit(cli.main(["status"]))
+'''
+    result = subprocess.run(
+        [sys.executable, '-B', '-c', probe], cwd=tmp_path, capture_output=True, timeout=30,
+        env={**os.environ, 'PRINTLAB_ROOT': str(tmp_path), 'PYTHONUTF8': '1',
+             'PYTHONPATH': str(Path(__file__).resolve().parents[1])},
+    )
+    assert result.returncode == 0, result.stderr.decode('utf-8', errors='replace')
+    assert json.loads(result.stdout)['device']['state'] == 'unconfigured'
+    assert not (tmp_path / 'Runtime').exists()
+
+
 def test_lock_excludes_another_process(tmp_path, monkeypatch):
     monkeypatch.setattr(core, 'ROOT', tmp_path)
     probe = '''

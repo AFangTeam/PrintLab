@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import portalocker
 from . import platforms
 import hashlib
 import json
@@ -63,6 +62,9 @@ def digest(path: Path):
 
 @contextlib.contextmanager
 def lock(name="workflow"):
+    # Importing portalocker probes the temp directory, even for read-only status.
+    import portalocker
+
     if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
         name = hashlib.sha256(name.encode()).hexdigest()
     d = ROOT / "Runtime" / "locks"
