@@ -111,12 +111,14 @@ def _api_key(*, write):
         return None
     except PermissionError:
         raise PrivateConfigDenied("PrintLab 无权读取 Bambuddy 私有配置。请核对安装和启动时的账户及工作区。") from None
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, IsADirectoryError):
         raise InvalidPrivateConfig() from None
     if not isinstance(secret, dict):
         raise InvalidPrivateConfig()
     key = secret.get("write_api_key" if write else "read_api_key")
-    if key is not None and not isinstance(key, str):
+    # Reject invalid HTTP header values without trimming or rewriting credentials.
+    if key is not None and (not isinstance(key, str) or not key.isascii()
+                            or not key.isprintable() or key != key.strip()):
         raise InvalidPrivateConfig()
     return key
 

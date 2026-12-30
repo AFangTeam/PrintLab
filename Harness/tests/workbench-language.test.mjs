@@ -66,7 +66,7 @@ test('monitor diagnostics distinguish service reachability and unverified time',
   const backend = readFileSync(new URL('../printlab/bambuddy.py', import.meta.url), 'utf8');
   const diagnostics = backend.slice(backend.indexOf('class PrivateConfigDenied'), backend.indexOf('def sanitize_device('));
   assert.match(diagnostics, /def stale_message/);
-  for (const [,message] of diagnostics.matchAll(/(?:return |raise (?:PrivateConfigDenied|MissingReadKey)\()"([^"]*[一-龥][^"]*)"/g)) {
+  for (const [,message] of diagnostics.matchAll(/"([^"\n]*[一-龥][^"\n]*)"/g)) {
     assert.match(dictionary[message], /^[A-Za-z]/, message);
   }
 });

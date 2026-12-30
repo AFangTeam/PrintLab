@@ -97,6 +97,8 @@ def test_unconfigured_read_key_never_uses_write_key(desk, exists):
 
 
 @pytest.mark.parametrize('content', ['[]', 'null', '"private-fixture"', '{broken',
+                                     '{"read_api_key":"   "}', '{"read_api_key":"测试"}',
+                                     '{"read_api_key":"private-fixture\\n"}',
                                      '{"read_api_key":["private-fixture"],"write_api_key":"forbidden"}'])
 def test_invalid_private_settings_keep_the_workbench_available(desk, content):
     api, _, private, calls = desk
@@ -112,6 +114,28 @@ def test_invalid_private_settings_keep_the_workbench_available(desk, content):
     assert not calls
     core.write_json(private, {'read_api_key': 'fixture-read'})
     assert api.get('/api/monitor').json()['fresh']
+
+
+def test_invalid_write_key_does_not_prevent_read_only_status(desk):
+    api, _, private, calls = desk
+    core.write_json(private, {'read_api_key': 'fixture-read', 'write_api_key': '   '})
+    assert api.get('/api/monitor').json()['fresh'] and calls
+    with pytest.raises(bambuddy.InvalidPrivateConfig):
+        bambuddy.has_write_key()
+
+
+def test_directory_in_place_of_settings_keeps_controls_blocked(desk):
+    api, _, private, calls = desk
+    private.unlink()
+    private.mkdir()
+    for route in ('device', 'monitor', 'overview', 'onboarding'):
+        response = api.get('/api/' + route)
+        assert response.status_code == 200 and 'bambuddy.json' not in response.text
+        if route in ('device', 'monitor'):
+            row = response.json()
+            assert row['state'] in ('offline', 'UNAVAILABLE')
+            assert not row.get('ticket') and not row.get('fresh')
+    assert not calls and private.is_dir()
 
 
 @pytest.mark.parametrize('code', [401, 403, 503])
