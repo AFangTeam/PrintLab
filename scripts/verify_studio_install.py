@@ -15,12 +15,13 @@ sys.path.insert(0, str(ROOT/'Harness'))
 from resolve_bambu_profiles import write_candidate
 from printlab import core, inspection, slicer_guard, project3mf
 
-VERSION = '02.08.02.61'
+# Offline CLI verification only. The GUI sender has its own version check.
+VERSION = '02.09.02.65'
 ASSETS = {
-    'darwin': ('Bambu_Studio_mac-v02.08.02.61-20260820225108.dmg',
-               'cf648a95858fb630e1353c4987038df60d6caab693f18411fb95fb809f2d6926'),
-    'win32': ('Bambu_Studio_win-v02.08.02.61-20260820225108.zip',
-              '3faaa194a90a2e7defa39a6a63f5a654b8cdb762c6a98556cf771fba582229f5'),
+    'darwin': ('Bambu_Studio_v02.09.02.65-20261207204539.dmg',
+               '9e7b79a3f78fa1513fc9521db5f8d38b8d96140660b318cdfe978df53e02f1c8'),
+    'win32': ('Bambu_Studio_v02.09.02.65-20261207204539.zip',
+              'bd011efb3be7dcd3038e78b24469db97e57c21fe08599ad658668261b3f0cd9b'),
 }
 
 
