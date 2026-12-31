@@ -1273,7 +1273,7 @@ function App() {
         </main>
       </div>
       {settings && (
-        <div className="drawer">
+        <div className="drawer settings">
           <Modal title={tr("设置")} onClose={() => setSettings('')} nested={!!doc}>
             <div className="settings-scroll">
               <div className="language-setting">

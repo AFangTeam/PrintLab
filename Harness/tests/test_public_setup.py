@@ -314,7 +314,7 @@ def test_release_versions_match():
     import plistlib
     from printlab import __version__
 
-    assert __version__ == '1.1.0'
+    assert __version__ == '1.1.1'
     harness = SOURCE / 'Harness'
     assert f'version = "{__version__}"' in (harness / 'pyproject.toml').read_text()
     assert plistlib.loads((harness / 'macos/Info.plist').read_bytes())['CFBundleShortVersionString'] == __version__

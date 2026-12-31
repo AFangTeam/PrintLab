@@ -368,6 +368,7 @@ summary {
   backdrop-filter: blur(28px);
   animation: enter 0.2s ease-out;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 @keyframes enter {
   from {
@@ -391,6 +392,7 @@ summary {
 }
 .launch .modal {
   max-width: 540px;
+  scrollbar-gutter: stable;
 }
 .launch .prepared-card {
   display: block;
@@ -807,7 +809,8 @@ button.chip:hover,button.chip[aria-pressed=true]{color:var(--accent);border-colo
   :lang(en-GB) .sidebar :is(nav a,.native-nav) { font-size:10.5px }
 }
 
-.drawer .modal {display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+/* Only Settings has an inner scroller. Other drawers use the modal's native scroll. */
+.settings .modal {display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
 .settings-scroll {min-height:0;display:flex;flex-direction:column;flex:1}
 .settings-scroll > * {flex:none}
 .settings-scroll > .choices {align-self:flex-start;flex-wrap:wrap;border-radius:18px}

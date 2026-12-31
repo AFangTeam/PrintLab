@@ -19,6 +19,51 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def verify_drawer_scroll(page, base, project, output):
+    """Exercise the wheel before an action can auto-scroll an obscured control."""
+    desktop = page.viewport_size
+    page.set_viewport_size({'width': 1280, 'height': 480})
+    drawer = page.get_by_role('dialog')
+
+    def scroll_to_end(target):
+        drawer.hover()
+        background = page.evaluate('window.scrollY')
+        page.mouse.wheel(0, 3000)
+        expect(target).to_be_in_viewport(ratio=1)
+        assert drawer.evaluate('el => el.scrollTop > 0 && el.scrollWidth <= el.clientWidth')
+        assert page.evaluate('window.scrollY') == background
+
+    page.locator('.model-card > button').first.click()
+    expect(drawer.locator('.plinth img')).to_be_visible()
+    scroll_to_end(drawer.locator('.adopt'))
+    page.keyboard.press('Escape')
+
+    # Simulate a verified queue job on every OS, independently of Studio availability.
+    job = {'project_id': project['id'], 'job_id': 'Jscroll', 'state': 'prepared',
+           'title': 'Synthetic plate', 'revision': 'v001', 'transport': 'bambuddy_queue'}
+    report = {'ready': True, 'check_token': 'synthetic', 'expires_at': '2099-01-01T00:00:00Z',
+              'checks': [{'status': 'pass', 'label': f'Check {i}'} for i in range(12)]}
+    page.route('**/api/prepared', lambda route: route.fulfill(json={'items': [job]}))
+    page.route('**/Jscroll/check', lambda route: route.fulfill(json=report))
+    page.goto(base + '/#/prepared')
+    page.get_by_role('button', name='刷新工作室').click()
+    page.locator('.plates button').first.click()
+    drawer.locator('.prepared-check-button').click()
+    start = drawer.get_by_role('button', name='启动打印', exact=True)
+    expect(start).to_be_disabled()
+    scroll_to_end(start)
+    expect(drawer.get_by_role('checkbox')).to_be_in_viewport(ratio=1)
+    page.screenshot(path=str(output / 'prepared-scroll.png'), animations='disabled')
+    drawer.get_by_role('checkbox').check()
+    expect(start).to_be_enabled()
+    page.mouse.wheel(0, -3000)
+    expect(drawer.locator('.modal-heading')).to_be_in_viewport(ratio=1)
+    page.keyboard.press('Escape')
+    page.unroute('**/Jscroll/check')
+    page.unroute('**/api/prepared')
+    page.set_viewport_size(desktop)
+
+
 def verify_project_creation(page, base, workspace, output):
     """Only exercise the local disposable workspace. Drop one committed response."""
     page.goto(base + '/#/overview')
@@ -293,6 +338,8 @@ def main():
                     if route == 'models':
                         page.wait_for_function("Array.from(document.querySelectorAll('.model-card img')).filter(i => i.complete && i.naturalWidth === 8).length === 3")
                         page.screenshot(path=str(output / 'recovered-previews.png'), animations='disabled')
+                        verify_drawer_scroll(page, base, project, output)
+                        checked.extend(['model-details-scroll', 'verify-print-scroll'])
                     checked.append(route)
                 page.goto(base + '/#/projects/' + project['id'])
                 page.get_by_role('heading', name='Windows 中文工作流验收', exact=True).wait_for()
