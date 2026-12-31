@@ -1,6 +1,8 @@
 # 独立安装与验证 Bambu Studio
 
-从拓竹官方获取适合本机系统的安装包。工作台自动发送助手当前匹配中文 `02.08.02.61`，本次离线切片验收也使用该版。其他版本需要重新核对配置和界面。[官方版本与下载](https://github.com/bambulab/BambuStudio/releases/tag/v02.08.02.61)
+从[拓竹官方](https://github.com/bambulab/BambuStudio/releases)获取适合本机系统的安装包。离线切片验收固定使用 [`02.09.02.65`](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65)。打开工作台或只看设备状态无需安装 Studio。
+
+[拓竹已停止提供 2.8.4 及更早版本的下载](https://github.com/bambulab/BambuStudio/issues/13814)。Mac 自动发送助手仍只匹配已验证的中文 `02.08.02.61`。使用其他版本时，请按[打印与授权](PRINTING.md)核对配置及操作路径。离线切片通过不代表自动发送已获验证。
 
 ## 设置路径
 
