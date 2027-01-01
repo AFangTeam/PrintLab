@@ -1,5 +1,11 @@
 # Verification records
 
+## v1.1.1 workbench scrolling
+
+At 1280 × 480, `scripts/verify_browser.py` uses the mouse wheel to reach the last controls in Model details and Verify & print, checks that the page behind the drawer stays put and scrolls back to the heading. A simulated queue check exercises the plate confirmation without starting a print.
+
+The offline Studio check now pins the [02.09.02.65 DMG and Windows ZIP](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) and their SHA-256 digests. The previous download links returned HTTP 404. The Mac GUI sender still requires Chinese Studio 02.08.02.61.
+
 ## Model-targeted Bambuddy queue (2026-12-25)
 
 PrintLab prepares and slices locally, then submits the exact `.gcode.3mf` to Bambuddy. Queue jobs target a normalized printer model rather than a pinned printer; Bambuddy chooses any matching active printer and owns plate-clear, device-state, SD-card, and physical filament readiness. Manual start is the default, `--asap` delegates scheduling to Bambuddy, `force_color_match` binds filament type/color/variant overrides, and `require_previous_success` is optional.
@@ -10,7 +16,7 @@ Bambuddy compatibility baseline is v1.4.1 (`6b98150bfa2b15467fea70db25c3fdbb0df0
 
 ## P2S machine support
 
-Community report (2026-12-25), not an AFangTeam hardware test: P2S 0.4 mm, PLA and Textured PEI completed offline editable-project export, official Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. P2S official machine, process and filament profiles were also confirmed present in the pinned Studio v02.08.02.61 release used by the installation verifier. The offline matrix scripts include P2S. No printer was contacted; Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.
+On 2026-12-25, a community member reported that a P2S profile with a 0.4 mm nozzle, PLA and Textured PEI completed offline editable-project export, Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. The Studio 02.08.02.61 package tested at the time also included the P2S machine, process and filament profiles. The offline matrix scripts include P2S. No printer was contacted. Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.
 
 ## v0.5.0 workbench project deletion
 

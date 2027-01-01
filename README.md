@@ -6,6 +6,11 @@ Turn an idea into something you can hold.
 
 ![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
 
+## What's new in v1.1.1
+
+- In **Projects**, open a prepared plate and scroll through **Verify & print** to reach the plate confirmation and **Start print** at normal zoom. **Model details** also scrolls when the window is short or the tag list is long.
+- The English printer monitor now translates printer alerts, automatic filament changes and possible spaghetti warnings. Thanks to @Ali-Shaikh for [#26](https://github.com/AFangTeam/PrintLab/pull/26).
+
 ## What's new in v1.1.0
 
 - The printer header shows the reported model. P2S profiles now support offline slicing, and `--nozzle-volume-type` checks the selected variant, including High Flow, against the slice.

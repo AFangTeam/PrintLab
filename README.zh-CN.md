@@ -6,6 +6,11 @@
 
 ![PrintLab v1.0 — Live 3D printer monitor, 5+1 icon rail, and holographic print progress](docs/images/printlab-v1-home-en.png)
 
+## v1.1.1 更新
+
+- 在「项目」里打开待打印的分盘，核验通过后，可以在「核验与发打」侧栏用滚轮或滚动条滑到清板确认框和「启动打印」按钮，无需缩小网页。「模型详情」在窗口较矮或标签较多时也能滚到底。
+- 英文界面补齐了打印机告警、自动换料和疑似炒面三类提示的翻译。感谢 @Ali-Shaikh 的 [#26](https://github.com/AFangTeam/PrintLab/pull/26)。
+
 ## v1.1.0 更新亮点
 
 - 顶栏显示设备上报的实际型号。新增 P2S 离线切片支持，可用 `--nozzle-volume-type` 核对切片中的喷嘴流量类型，包括高流量喷嘴。
