@@ -1185,5 +1185,15 @@
   "未识别": "Unidentified",
   "设备告警，请检查打印机": "Printer alert — check the printer",
   "设备报告自动换料": "Printer reported automatic filament switchover",
-  "检测到疑似炒面，请检查打印质量": "Possible spaghetti detected — check print quality"
+  "检测到疑似炒面，请检查打印质量": "Possible spaghetti detected — check print quality",
+  "已在队列暂存，等待在 Bambuddy 手动启动": "Staged in the queue, waiting for manual start in Bambuddy",
+  "已排入 Bambuddy 队列": "Added to the Bambuddy queue",
+  "Bambuddy 报告打印中": "Bambuddy reports printing",
+  "Bambuddy 报告打印完成；请检查实物": "Bambuddy reports the print is complete; inspect the physical part",
+  "槽位 {0}：{1}": "Slot {0}: {1}",
+  "立即排队（ASAP，由 Bambuddy 调度器在匹配机型可用时启动）": "Queue now (ASAP, started by the Bambuddy scheduler when a matching printer is available)",
+  "仅在上一次打印成功后启动": "Start only if the previous print succeeded",
+  "队列项目已取消": "Queue item cancelled",
+  "等待原因：{0}": "Waiting reason: {0}",
+  "已分配打印机 #{0}": "Assigned printer #{0}"
 }
