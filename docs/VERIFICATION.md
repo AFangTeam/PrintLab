@@ -6,6 +6,14 @@ At 1280 × 480, `scripts/verify_browser.py` uses the mouse wheel to reach the la
 
 The offline Studio check now pins the [02.09.02.65 DMG and Windows ZIP](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) and their SHA-256 digests. The previous download links returned HTTP 404. The Mac GUI sender still requires Chinese Studio 02.08.02.61.
 
+## Model-targeted Bambuddy queue (2026-12-25)
+
+PrintLab prepares and slices locally, then submits the exact `.gcode.3mf` to Bambuddy. Queue jobs target a normalized printer model rather than a pinned printer; Bambuddy chooses any matching active printer and owns plate-clear, device-state, SD-card, and physical filament readiness. Manual start is the default, `--asap` delegates scheduling to Bambuddy, `force_color_match` binds filament type/color/variant overrides, and `require_previous_success` is optional.
+
+Tests use an in-memory Bambuddy client and temporary projects; no printer is contacted. Covered checks include policy defaults and one-action overrides, approval fingerprint contents, approval without plate-clear confirmation, requirement parsing and override omission, exact payload without `ams_mapping` or `/queue/{id}/start`, manual staging versus ASAP submission, unknown outcomes after upload or enqueue, readback mismatch, concurrent unrelated jobs, reconciliation with null then assigned printers, advisory lookup permission/Spoolman/unavailable cases, and workbench checks that ignore IDLE/FAILED/HMS/plate-clear/SD-card state.
+
+Bambuddy compatibility baseline is v1.4.1 (`6b98150bfa2b15467fea70db25c3fdbb0df03a6c`). Real printer acceptance, scheduling behavior across multiple physical machines, and first-layer results remain on-site validation items.
+
 ## P2S machine support
 
 On 2026-12-25, a community member reported that a P2S profile with a 0.4 mm nozzle, PLA and Textured PEI completed offline editable-project export, Bambu Studio 02.09.02.65 slicing, startup audit and independent file inspection on macOS. The Studio 02.08.02.61 package tested at the time also included the P2S machine, process and filament profiles. The offline matrix scripts include P2S. No printer was contacted. Bambuddy queue acceptance, matching device jobs and physical first layers still require on-site validation.

@@ -575,19 +575,34 @@ def slice_metadata(path, plate=1):
 
 
 def print_configuration_issues(job):
-    from . import machine_profiles
+    from . import machine_profiles, model_queue
     issues = []
-    if job.get("printer_id") is None:
-        issues.append("未绑定实际打印机")
     mapping = job.get("mapping", {})
-    if mapping.get("routing_verified") is not True or not mapping.get("ams_mapping") or not mapping.get("extruder_mapping"):
-        issues.append("实际耗材和挤出机路线尚未核验")
-    if not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (mapping.get("fts_installed") is not False or fts_declaration() is not False):
-        issues.append("直连路线需绑定用户明确确认的无 FTS 配置")
-    card = read_json(ROOT / 'Library/Devices/X2D/device.json', {})
-    model = card.get('user_confirmed', {}).get('model') or card.get('model')
-    if model and job.get('sliced_printer_model') and machine_profiles.model_id(model) != machine_profiles.model_id(job['sliced_printer_model']):
-        issues.append('切片机型与已选设备档案不一致')
+    if model_queue.is_queue_mapping(mapping):
+        if job.get("printer_id") is not None:
+            issues.append("模型队列任务不得绑定具体打印机；请重新切片")
+        target = model_queue.normalize_target_model(job.get("sliced_printer_model"))
+        if not target:
+            issues.append("当前机型不在模型队列适配范围")
+        elif job.get("target_model") != target:
+            issues.append("队列目标机型未绑定或与切片不一致")
+        if mapping.get("use_ams") is not True:
+            issues.append("模型队列仅支持 AMS 供料")
+        try:
+            model_queue.validate_requirements(job.get("filament_requirements"))
+        except WorkflowError as exc:
+            issues.append(str(exc))
+    else:
+        if job.get("printer_id") is None:
+            issues.append("未绑定实际打印机")
+        if mapping.get("routing_verified") is not True or not mapping.get("ams_mapping") or not mapping.get("extruder_mapping"):
+            issues.append("实际耗材和挤出机路线尚未核验")
+        if not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (mapping.get("fts_installed") is not False or fts_declaration() is not False):
+            issues.append("直连路线需绑定用户明确确认的无 FTS 配置")
+        card = read_json(ROOT / 'Library/Devices/X2D/device.json', {})
+        model = card.get('user_confirmed', {}).get('model') or card.get('model')
+        if model and job.get('sliced_printer_model') and machine_profiles.model_id(model) != machine_profiles.model_id(job['sliced_printer_model']):
+            issues.append('切片机型与已选设备档案不一致')
     if not job.get("requested_bed_type"):
         issues.append("未明确确认实际打印板；切片中的板型仅为试算配置")
     elif job.get("curr_bed_type") != job["requested_bed_type"]:
@@ -645,6 +660,21 @@ def checked_profile_sources(profiles):
                     raise WorkflowError("Official profile dependency changed or escaped the bundled profile directory")
             provenance[profile] = sidecar
     return provenance
+
+
+def _record_slice_metadata(jd, job, out, plate, queue_module=None):
+    metadata = slice_metadata(out, plate)
+    job.update(artifact_sha256=digest(out), **metadata)
+    if queue_module is not None:
+        job["target_model"] = queue_module.normalize_target_model(job.get("sliced_printer_model"))
+        job["filament_requirements"] = queue_module.filament_requirements(out, plate)
+    issues = print_configuration_issues(job)
+    stamp = now()
+    job.update(sliced_at=stamp, updated_at=stamp, estimates=metadata["estimates"],
+               trial_only=bool(issues), configuration_issues=issues,
+               state="awaiting_configuration" if issues else "awaiting_approval")
+    write_json(jd / "job.json", job)
+    return job
 
 
 def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapping=None, bed_type=None, input_3mf=None, preserve_layout=False, nozzle_volume_type=None):
@@ -777,7 +807,11 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
         if nozzle_volume_type:
             command += ["--nozzle-volume-type", nozzle_volume_type]
         command += ["--arrange", "0" if preserve_layout else "1", "--slice", "1", "--export-3mf", str(out), str(source)]
-        job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {x.relative_to(jd).as_posix(): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
+        from . import model_queue
+        queue_route = (mapping or {}).get('transport') == model_queue.TRANSPORT
+        job = {"id": jid, "project_id": read_json(p / "project.json")["id"], "revision": revision, "state": "slicing", "created_at": now(), "plate": plate, "mapping": mapping or {}, "source_hashes": revision_files(p, revision), "profile_hashes": {x.relative_to(jd).as_posix(): digest(x) for x in (jd / "Profiles").iterdir()}, "slicer_path": slicer, "slicer_sha256": digest(Path(slicer)), "printer_id": None if queue_route else config().get("printer_id"), "bambuddy_url": config().get("bambuddy_url"), "artifact": "job.gcode.3mf"}
+        if queue_route:
+            job["force_color_match"] = model_queue.saved_defaults()["force_color_match"]
         if pending:
             job.update(preparation=pending['preparation'], created_at=pending['created_at'])
         job["requested_bed_type"] = bed_type
@@ -796,7 +830,6 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             if r.returncode:
                 raise WorkflowError("Slicer returned a failure; inspect slicing.log")
             validate_3mf(out, plate)
-            job.update(slice_metadata(out, plate))
             job['startup_audit'] = slicer_guard.assert_safe_archive(out, plate)
             if input_inspection is not None:
                 output_inspection = input_inspection
@@ -819,9 +852,7 @@ def slice_project(pid, machine, process, filaments, revision=None, plate=1, mapp
             job.update(state="slice_failed", error=str(e), updated_at=now())
             write_json(jd / "job.json", job)
             raise
-        issues = print_configuration_issues(job)
-        job.update(state="awaiting_configuration" if issues else "awaiting_approval", trial_only=bool(issues), configuration_issues=issues, artifact_sha256=digest(out), updated_at=now())
-        write_json(jd / "job.json", job)
+        _record_slice_metadata(jd, job, out, plate, model_queue if queue_route else None)
         if manifest.get('revision_kind') == 'reprint':
             metadata.update(current_job_id=jid, status=job['state'], updated_at=now())
             write_json(p/'project.json', metadata)
@@ -839,13 +870,14 @@ def job_fingerprint(p, jd, job):
 
 
 def _fingerprint_for_project(p, jd, job, metadata):
-    from . import machine_profiles
+    from . import machine_profiles, model_queue
     if (job.get('id') != jd.name or job.get('project_id') != metadata.get('id')
             or job.get('state') == 'awaiting_slice'):
         raise WorkflowError("A bound, sliced job is required before approval")
     if metadata.get("current_revision") != job["revision"]:
         raise WorkflowError("Project revision changed; previous approval is stale")
-    if not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (job.get("mapping", {}).get("fts_installed") is not False or fts_declaration() is not False):
+    queue_route = model_queue.is_queue_mapping(job.get("mapping", {}))
+    if not queue_route and not machine_profiles.single_nozzle_model(job.get('sliced_printer_model')) and (job.get("mapping", {}).get("fts_installed") is not False or fts_declaration() is not False):
         raise WorkflowError("FTS hardware declaration changed or is unconfirmed; previous route approval is invalid")
     validate_3mf(jd / job["artifact"], job.get("plate", 1))
     current_source = revision_files(p, job["revision"])
@@ -861,12 +893,35 @@ def _fingerprint_for_project(p, jd, job, metadata):
     actual_sha = digest(safe_path(jd, job["artifact"]))
     if actual_sha != job.get("artifact_sha256"):
         raise WorkflowError("Sliced file changed; approval is stale")
-    if job.get("printer_id") != config().get("printer_id"):
-        raise WorkflowError("Target printer changed; re-slice for the current device")
+    if queue_route:
+        if job.get("printer_id") is not None:
+            raise WorkflowError("Model queue jobs must not bind a specific printer; re-slice and request new approval")
+        target = model_queue.normalize_target_model(job.get("sliced_printer_model"))
+        if not target or job.get("target_model") != target:
+            raise WorkflowError("Queue target model changed or is unsupported; re-slice and request new approval")
+        try:
+            requirements = model_queue.validate_requirements(job.get("filament_requirements"))
+        except WorkflowError as exc:
+            raise WorkflowError("Queue filament requirements are incomplete; re-slice and request new approval") from exc
+        if type(job.get("force_color_match")) is not bool:
+            raise WorkflowError("Queue approval must bind force_color_match")
+        if job.get("mapping", {}).get("use_ams") is not True:
+            raise WorkflowError("Model queue route requires AMS feeding")
+        if not job.get("bambuddy_url"):
+            raise WorkflowError("Bambuddy service endpoint must be configured before queue approval")
+    else:
+        if job.get("printer_id") != config().get("printer_id"):
+            raise WorkflowError("Target printer changed; re-slice for the current device")
+        requirements = None
     if job.get("bambuddy_url") != config().get("bambuddy_url"):
         raise WorkflowError("Printer service endpoint changed; approval is stale")
     value = {"source": current_source, "profiles": job["profile_hashes"], "artifact": actual_sha,
-             "printer_id": job["printer_id"], "bambuddy_url": job.get("bambuddy_url"), "mapping": job["mapping"], "plate": job["plate"], "revision": job["revision"], "slicer_sha256": job.get("slicer_sha256"), "requested_bed_type": job.get("requested_bed_type"), "curr_bed_type": job.get("curr_bed_type")}
+             "bambuddy_url": job.get("bambuddy_url"), "mapping": job["mapping"], "plate": job["plate"], "revision": job["revision"], "slicer_sha256": job.get("slicer_sha256"), "requested_bed_type": job.get("requested_bed_type"), "curr_bed_type": job.get("curr_bed_type")}
+    if queue_route:
+        value.update(target_model=job["target_model"], filament_requirements=requirements,
+                     force_color_match=job["force_color_match"])
+    else:
+        value["printer_id"] = job["printer_id"]
     # Preserve the pre-1.1 approval payload for default Standard jobs.
     types = job.get("nozzle_volume_types")
     standard = isinstance(types, list) and types and all(t == "Standard" for t in types)
@@ -889,22 +944,66 @@ def _fingerprint_for_project(p, jd, job, metadata):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def approve(pid, jid, confirmation="", plate_clear=False, confirmation_event_id=None):
+def approve(pid, jid, confirmation="", plate_clear=False, confirmation_event_id=None, force_color_match=None):
+    from . import model_queue
+    from . import confirmation as confirmation_module
+    p, jd = project_path(pid), job_path(pid, jid)
+    job = read_json(jd / "job.json")
+    queue_route = model_queue.is_queue_job(job)
     confirmation_facts = None
     if confirmation_event_id:
-        from . import confirmation as confirmation_module
-        confirmation_facts = confirmation_module.approval_facts(pid, jid, confirmation_event_id)
+        if not re.fullmatch(r"C[0-9a-f]{32}", confirmation_event_id):
+            raise WorkflowError("Invalid confirmation event ID")
+        confirmation_facts = confirmation_module.approval_facts(
+            pid, jid, confirmation_event_id, require_plate_clear=not queue_route)
         confirmation = confirmation_facts["print_authorized"]["quote"]
-        plate_clear = True
+        if not queue_route:
+            plate_clear = True
+    if queue_route:
+        if not confirmation_facts and (not confirmation or not any(
+                t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
+            raise WorkflowError("Record the user's explicit print confirmation, not design approval")
+        if not job.get("bambuddy_url") or job.get("bambuddy_url") != config().get("bambuddy_url"):
+            raise WorkflowError("Bambuddy service endpoint must be configured and unchanged before queue approval")
+        with lock("printer"):
+            if confirmation_event_id:
+                confirmation_facts = confirmation_module.approval_facts(
+                    pid, jid, confirmation_event_id, require_plate_clear=False)
+                confirmation = confirmation_facts["print_authorized"]["quote"]
+            job = read_json(jd / "job.json")
+            resolved_force = model_queue.approve_force_color_match(force_color_match)
+            job["force_color_match"] = resolved_force
+            if job.get("trial_only") or print_configuration_issues(job):
+                raise WorkflowError("Queue slice lacks a supported target model, AMS route, or filament requirements; configure then re-slice before approval")
+            if job["state"] not in {"awaiting_approval", "approved"} or (jd / "dispatch.json").exists():
+                raise WorkflowError("Only a fresh sliced job can be approved")
+            from . import slicer_guard
+            slicer_guard.assert_safe_archive(safe_path(jd, job["artifact"]), job.get("plate", 1))
+            receipt = {"job_id": jid, "approved_at": now(), "confirmation": confirmation,
+                       "plate_clear": "delegated_to_bambuddy", "force_color_match": resolved_force,
+                       "fingerprint": job_fingerprint(p, jd, job)}
+            if confirmation_facts:
+                receipt["recorded_at"] = receipt["approved_at"]
+                receipt["print_authorized_at"] = confirmation_facts["print_authorized"]["recorded_at"]
+                receipt["confirmation_facts"] = confirmation_facts
+                receipt["confirmation_event_id"] = confirmation_event_id
+            previous = read_json(jd / "approval.json")
+            if previous:
+                write_json(jd / "ApprovalHistory" / (uuid.uuid4().hex + ".json"), previous)
+            write_json(jd / "approval.json", receipt)
+            write_json(jd / "ApprovalHistory" / (uuid.uuid4().hex + ".json"), receipt)
+            job.update(state="approved", updated_at=now())
+            write_json(jd / "job.json", job)
+            return receipt
     if not plate_clear:
         raise WorkflowError("Explicit build-plate-clear confirmation is required")
-    if not confirmation_facts and (not confirmation or not any(t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
+    if not confirmation_facts and (not confirmation or not any(
+            t in confirmation.lower() for t in ("确认打印", "开始打印", "approve print", "start print"))):
         raise WorkflowError("Record the user's explicit print confirmation, not design approval")
     if config().get("printer_id") is None:
         raise WorkflowError("Configure and verify the target printer before approval")
     with lock("printer"):
         if confirmation_event_id:
-            from . import confirmation as confirmation_module
             confirmation_facts = confirmation_module.approval_facts(pid, jid, confirmation_event_id)
             confirmation = confirmation_facts["print_authorized"]["quote"]
         p = project_path(pid)
@@ -959,10 +1058,13 @@ def retry_job(pid, jid, note, mapping=None):
         old = read_json(old_dir / "job.json")
         if old.get("state") not in terminal:
             raise WorkflowError("Only an explicitly failed, cancelled or completed attempt can be retried; reconcile unknown/active tasks first")
-        for other_project in list_projects():
-            for path in (project_path(other_project["id"]) / "Print").glob("*/job.json"):
-                if read_json(path, {}).get("state") in active:
-                    raise WorkflowError("Another active or uncertain attempt must be reconciled before preparing a retry")
+        from . import model_queue
+        queue_route = model_queue.is_queue_mapping(old.get("mapping", {}))
+        if not queue_route:
+            for other_project in list_projects():
+                for path in (project_path(other_project["id"]) / "Print").glob("*/job.json"):
+                    if read_json(path, {}).get("state") in active:
+                        raise WorkflowError("Another active or uncertain attempt must be reconciled before preparing a retry")
         receipt = read_json(old_dir / "dispatch.json", {})
         if receipt.get("state") == "unknown" and not has_terminal_observation(old_dir, receipt):
             raise WorkflowError("Unknown dispatch has no matching terminal observation; no retry prepared")
@@ -992,7 +1094,7 @@ def retry_job(pid, jid, note, mapping=None):
                 shutil.copy2(source, copied)
         if digest(target) != old["artifact_sha256"]:
             raise WorkflowError("Sliced bytes changed while copying retry")
-        preserve = {key:old[key] for key in ("project_id", "revision", "plate", "source_hashes", "profile_hashes", "slicer_path", "slicer_sha256", "printer_id", "bambuddy_url", "artifact", "artifact_sha256", "requested_bed_type", "curr_bed_type", "requested_nozzle_volume_type", "nozzle_volume_types", "estimates", "sliced_printer_model", "sliced_filament_types", "input_hashes", "slice_input") if key in old}
+        preserve = {key:old[key] for key in ("project_id", "revision", "plate", "source_hashes", "profile_hashes", "slicer_path", "slicer_sha256", "printer_id", "bambuddy_url", "artifact", "artifact_sha256", "requested_bed_type", "curr_bed_type", "requested_nozzle_volume_type", "nozzle_volume_types", "estimates", "sliced_printer_model", "sliced_filament_types", "target_model", "filament_requirements", "force_color_match", "input_hashes", "slice_input") if key in old}
         job = {**preserve, "id":new_id, "created_at":now(), "updated_at":now(), "mapping":mapping if mapping is not None else old.get("mapping", {}),
                "retry_of":{"job_id":jid,"artifact_sha256":old["artifact_sha256"],"fingerprint":original_fingerprint,"reason":note.strip()},
                "root_attempt_id":old.get("root_attempt_id",jid)}

@@ -3,7 +3,8 @@ import zipfile
 import pytest
 from profile_samples import TEMPLATES, profile, startup_sample, studio_profiles
 from printlab import slicer_guard, core, bambuddy
-from test_workflow import workspace, SimulatedBambuddy
+from test_workflow import workspace
+from bambuddy_fixtures import InMemoryDevice
 
 
 def synthetic():
@@ -134,6 +135,7 @@ def test_studio_upgrade_rejects_previously_valid_slice(tmp_path, studio_profiles
 
 def test_bad_startup_cannot_be_approved_or_dispatched_even_with_fresh_metadata(workspace):
     p,jd=workspace
+    job=core.read_json(jd/'job.json');job['mapping'].update(transport='bambu_native',material='PLA Basic',color='FFFFFFFF');core.write_json(jd/'job.json',job)
     approval=core.approve('P001','Jtest','确认打印',True)
     artifact=jd/'job.gcode.3mf'
     with zipfile.ZipFile(artifact) as archive:members={name:archive.read(name) for name in archive.namelist()}
@@ -142,7 +144,7 @@ def test_bad_startup_cannot_be_approved_or_dispatched_even_with_fresh_metadata(w
         for name,value in members.items():archive.writestr(name,value)
     job=core.read_json(jd/'job.json');job['artifact_sha256']=core.digest(artifact);core.write_json(jd/'job.json',job)
     approval['fingerprint']=core.job_fingerprint(p,jd,job);core.write_json(jd/'approval.json',approval)
-    device=SimulatedBambuddy()
+    device=InMemoryDevice()
     with pytest.raises(core.WorkflowError,match='initial AMS'):
         bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:device)
     assert not device.writes and not (jd/'dispatch.json').exists()

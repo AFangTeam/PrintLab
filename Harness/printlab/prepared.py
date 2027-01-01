@@ -12,7 +12,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 
-from . import core, bambuddy, design, native, slicer_guard, materials
+from . import core, bambuddy, design, native, slicer_guard, materials, model_queue
 
 REGISTRY = 'Library/Prepared/list.json'
 PREPARED_STATES = {'awaiting_approval', 'approved'}
@@ -78,6 +78,13 @@ def _slice_info(jd, job):
 
 def _bindings(job, rows):
     mapping = job.get('mapping', {})
+    if model_queue.is_queue_mapping(mapping):
+        requirements = model_queue.validate_requirements(job.get('filament_requirements'))
+        return [{'filament_id': r['slot_id'], 'slot': None, 'slot_label': f"槽位 {r['slot_id']}",
+                 'extruder': None, 'required_grams': r['used_grams'],
+                 'material': r['type'], 'series': r['type'], 'color': r['color'],
+                 'name': r['type'], 'profile_id': r['tray_info_idx'], 'inventory_id': None,
+                 'support_only': r['support']} for r in requirements]
     slots = mapping.get('ams_mapping', [])
     extruders = mapping.get('extruder_mapping', [])
     ids = mapping.get('project_filament_ids', list(range(1, len(slots) + 1)))
@@ -191,6 +198,19 @@ def card(entry):
         base['bed_type'] = job.get('requested_bed_type')
         base['printer_id'] = job.get('printer_id')
         base['transport'] = job.get('mapping', {}).get('transport')
+        base['target_model'] = job.get('target_model')
+        base['queue_route'] = model_queue.is_queue_mapping(job.get('mapping', {}))
+        if base['queue_route'] and job.get('state') in {
+                bambuddy.STAGED_MANUAL_START, 'submitted', 'printing',
+                'awaiting_physical_review', 'failed', 'cancelled'}:
+            base.update(state=job['state'], state_label={
+                bambuddy.STAGED_MANUAL_START: '已在队列暂存 · 等待手动启动',
+                'submitted': '已加入 Bambuddy 队列 · 等待调度',
+                'printing': 'Bambuddy 报告打印中',
+                'awaiting_physical_review': '打印完成 · 待实物检查',
+                'failed': 'Bambuddy 队列报告失败',
+                'cancelled': '队列项目已取消',
+            }[job['state']])
         revision = job['revision']
         for key, rel in [('preview_url', f'Preview/{revision}/cover.png'), ('model_url', f'Exports/{revision}/model.glb'),
                          ('artifact_url', f'Print/{jid}/{job["artifact"]}')]:
@@ -299,6 +319,58 @@ def quantity_checks(bindings, status, assignments, spools):
     return result
 
 
+def _queue_check(entry, jid, job, fingerprint, checks, bindings, client=None):
+    def record(key, label, passed, good, bad):
+        checks.append({'id': key, 'label': label, 'status': 'pass' if passed else 'blocked',
+                       'message': good if passed else bad})
+    advisory_result = {'summary': '耗材建议暂不可用', 'slots': [], 'notes': [], 'loaded': [],
+                       'inventory': [], 'inventory_available': None}
+    own = client is None
+    secret = core.read_json(core.ROOT / 'Runtime/private/bambuddy.json', {})
+    if not secret.get('write_api_key'):
+        record('credential', 'Bambuddy 写入凭据', False, '',
+               'Bambuddy 写入凭据尚未配置；模型队列需要文件上传与队列权限')
+    else:
+        try:
+            client = client or bambuddy.Client(write=True)
+            try:
+                version = model_queue.check_compatible(client)
+                record('compatibility', 'Bambuddy 模型队列版本', True,
+                       f'Bambuddy {version} 支持模型定向队列', '')
+            except Exception as exc:
+                record('compatibility', 'Bambuddy 模型队列版本', False, '', str(exc))
+            try:
+                printers = model_queue.active_printers(client, job.get('target_model'))
+                record('target_model', '目标机型', True,
+                       f"Bambuddy 有 {len(printers)} 台活跃 {job.get('target_model')} 打印机",
+                       f"没有活跃的 {job.get('target_model')} 打印机")
+            except Exception as exc:
+                record('target_model', '目标机型', False, '', str(exc))
+            try:
+                advisory_result = model_queue.advisory(
+                    model_queue.validate_requirements(job.get('filament_requirements')),
+                    client, job.get('target_model'))
+            except Exception as exc:
+                advisory_result['notes'].append(f'耗材建议读取失败（{type(exc).__name__}）')
+            record('advisory', '耗材建议（不阻断）', True, advisory_result['summary'],
+                   advisory_result['summary'])
+        except Exception:
+            record('bambuddy', 'Bambuddy 队列能力', False, '', '无法读取 Bambuddy 模型队列能力')
+        finally:
+            if own and client:
+                client.close()
+    blockers = [c for c in checks if c['status'] == 'blocked']
+    return {'project_id': entry['project_id'], 'job_id': jid, 'fingerprint': fingerprint,
+            'checked_at': core.now(), 'ready': not blockers, 'checks': checks, 'blockers': blockers,
+            'materials': [],
+            'transport': {'kind': 'bambuddy_queue', 'developer_mode': None, 'sdcard': None,
+                          'independent_dispatch_verified': False, 'advisory': advisory_result,
+                          'message': '由 Bambuddy 选择任意同机型打印机并管理物理状态；此结果不代表设备已接受'},
+            'device': {}, 'plate_confirmation_required': False, 'executed': False,
+            'automatic_start': False,
+            'quantity_note': '耗材匹配仅为建议，不阻断切片、批准或入队；实际装载由 Bambuddy 核对。'}
+
+
 def check(pid, jid, *, client=None, inspector=None):
     """Read-only, approval-free preflight; no optimistic or cached readiness."""
     entry = _entry(pid, jid)
@@ -348,6 +420,8 @@ def check(pid, jid, *, client=None, inspector=None):
             raise core.WorkflowError('独立刀路检查失败')
         return value
     inspection = probe('gcode', '刀路与启动指令', file_checks, '刀路、载料和温度指令检查通过', '刀路、启动指令或用料数据未通过检查')
+    if model_queue.is_queue_mapping(job.get('mapping', {})):
+        return _queue_check(entry, jid, job, fingerprint, checks, bindings, client)
     own_client = client is None
     try:
         client = client or bambuddy.Client()

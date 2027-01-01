@@ -28,7 +28,7 @@ def plan(*, model=None, feeding='unknown', permission='unknown', keep_cloud=Fals
         'fallback': ['official_studio', 'manual_studio'],
         'before_dispatch': [
             '先核对旧任务、回执和队列；结果未知时停止发送，不能换通道重发。',
-            '按具体任务核对文件、设备、材料和清板确认，再通过统一批准与发送入口执行。',
+            '模型队列任务核对切片内容、批准与耗材要求；Bambuddy 负责打印板、设备状态与任意同机型打印机分配。',
         ],
         'limits': '仅判断本版路线范围；未检查网络、实际权限、设备状态或切片，未修改任务。',
     }
@@ -47,8 +47,10 @@ def plan(*, model=None, feeding='unknown', permission='unknown', keep_cloud=Fals
     result.update(preferred_route='bambuddy_queue', next_step=(
         'check_connection_readonly' if permission == 'granted' else 'explain_required_permissions'))
     result['permissions_to_recommend'] = [
-        '配置专用写入凭据，授予文件上传、队列管理与启动权限；保留只读凭据。',
+        '配置专用写入凭据，授予文件上传与队列管理权限；PrintLab 不调用启动接口，不需要启动任务权限。保留只读凭据。',
         '核对机型和固件的 LAN Only / Developer Mode 要求，说明云功能影响后由用户选择。',
     ] if permission == 'unknown' else []
-    result['reasons'] = ['本版支持这套机型与 AMS 组合；实际发送仍须预检和设备验收。']
+    result['reasons'] = [
+        '本版支持这套机型与 AMS 的模型定向队列；Bambuddy 会选择任意匹配机型的打印机并管理物理准备。'
+    ]
     return result

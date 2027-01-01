@@ -83,17 +83,22 @@ def resolve(jd, job, fingerprint, event_id=None):
     return facts
 
 
-def approval_facts(pid, jid, event_id):
+def approval_facts(pid, jid, event_id, *, require_plate_clear=True):
     p, jd = core.project_path(pid), core.job_path(pid, jid)
     job = core.read_json(jd/'job.json')
     fingerprint = core.job_fingerprint(p,jd,job)
     facts = resolve(jd,job,fingerprint,event_id)
-    if any(not facts.get(k,{}).get('value') or not facts.get(k,{}).get('fresh') for k in ('print_authorized','plate_clear')):
-        raise core.WorkflowError('Current exact-task print authorization and cleared-plate facts are required')
+    if require_plate_clear:
+        if any(not facts.get(k,{}).get('value') or not facts.get(k,{}).get('fresh')
+               for k in ('print_authorized','plate_clear')):
+            raise core.WorkflowError('Current exact-task print authorization and cleared-plate facts are required')
+    elif not facts.get('print_authorized',{}).get('value'):
+        raise core.WorkflowError('Current exact-task print authorization is required')
     return facts
 
 
 def card(pid, jid=None, device=None):
+    from . import model_queue
     p = core.project_path(pid)
     project = core.read_json(p/'project.json')
     if not jid:
@@ -113,23 +118,31 @@ def card(pid, jid=None, device=None):
     except (core.WorkflowError,OSError) as exc:
         issues.append(str(exc))
     facts = resolve(jd,job,fingerprint) if fingerprint else {}
+    queue_route = model_queue.is_queue_job(job)
     approval = core.read_json(jd/'approval.json',{})
     if fingerprint and approval.get('fingerprint') == fingerprint and not approval.get('revoked'):
         age = _age(approval.get('approved_at'))
         fresh = age is not None and 0 <= age <= 1800
-        for key,value in [('print_authorized',bool(approval.get('confirmation'))),('plate_clear',approval.get('plate_clear') is True)]:
+        checks = [('print_authorized', bool(approval.get('confirmation')))]
+        if not queue_route:
+            checks.append(('plate_clear', approval.get('plate_clear') is True))
+        for key,value in checks:
             if key not in facts or facts[key].get('recorded_at','') < approval.get('approved_at',''):
-                facts[key]={'value':value,'fresh':fresh,'source':'approval.json','quote':approval.get('confirmation'),
-                            'recorded_at':approval.get('approved_at')}
+                facts[key]={'value':value,'fresh':True if queue_route else fresh,'source':'approval.json',
+                            'quote':approval.get('confirmation'),'recorded_at':approval.get('approved_at')}
     missing=[{'key':'configuration','label':issue,'needs_user':False} for issue in issues]
     if not dispatched:
-        if not facts.get('plate_clear',{}).get('value') or not facts.get('plate_clear',{}).get('fresh'):
+        if not queue_route and (not facts.get('plate_clear',{}).get('value') or not facts.get('plate_clear',{}).get('fresh')):
             missing.append({'key':'plate_clear','label':'本次打印板已清空','needs_user':True})
-        if not facts.get('print_authorized',{}).get('value') or not facts.get('print_authorized',{}).get('fresh'):
+        authorized = facts.get('print_authorized',{})
+        if not authorized.get('value') or (not queue_route and not authorized.get('fresh')):
             missing.append({'key':'print_authorized','label':'允许这一个具体任务开始打印','needs_user':True})
     if device is None:
-        from . import bambuddy
-        device=bambuddy.device()
+        if queue_route:
+            device = {}
+        else:
+            from . import bambuddy
+            device=bambuddy.device()
     routes=[]
     mapping=job.get('mapping',{})
     raw=(device or {}).get('printer') or {}

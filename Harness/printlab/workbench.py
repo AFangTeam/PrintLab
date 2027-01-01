@@ -5,10 +5,10 @@ import hashlib
 import re
 import secrets
 import threading
-from . import core, prepared, confirmation, bambuddy
+from . import core, prepared, confirmation, bambuddy, model_queue
 
 TTL = 120
-TERMINAL = {'blocked', 'observed', 'submitted', 'unknown'}
+TERMINAL = {'blocked', 'observed', 'submitted', 'unknown', 'failed', 'cancelled'}
 
 def _base():
     return core.ROOT / 'Runtime/workbench'
@@ -91,8 +91,38 @@ def operation(opid, owner):
         raise core.WorkflowError('没有找到工作台打印操作')
     return _public(value)
 
+def _queue_observation(observed):
+    return {'matching_task': observed.get('matching_task'),
+        'fresh': observed.get('fresh'), 'device_state': observed.get('device_state'),
+        'queue_state': observed.get('queue_state'),
+        'job_state': observed.get('job', {}).get('state'),
+        'assigned_printer': observed.get('printer_id'),
+        'waiting_reason': observed.get('waiting_reason'),
+        'filament_short': observed.get('filament_short')}
+
+def _observe_queue(op, observed):
+    op['observation'] = _queue_observation(observed)
+    state = op['observation']['job_state']
+    op['queue_state'] = state
+    if state == 'awaiting_physical_review':
+        op.update(state='observed', message='Bambuddy 队列报告打印完成；请检查实物')
+    elif state == 'failed':
+        op.update(state='failed', message='Bambuddy 队列报告打印失败；请查看原队列记录')
+    elif state == 'cancelled':
+        op.update(state='cancelled', message='Bambuddy 队列项目已取消；不会自动重新入队')
+    elif state == bambuddy.STAGED_MANUAL_START:
+        op['message'] = '已在 Bambuddy 队列暂存，等待在 Bambuddy 手动启动'
+    elif state == 'printing':
+        op['message'] = 'Bambuddy 报告队列任务打印中；请核对实际设备'
+    elif state == 'submitted':
+        waiting = observed.get('waiting_reason')
+        op['message'] = ('已排入 Bambuddy 队列，等待调度' +
+                         (f'（{waiting}）' if waiting else ''))
+    else:
+        op['message'] = '已加入 Bambuddy 队列；状态待核对，不会重复入队'
+
 def reconcile_operation(opid, owner):
-    """Read device evidence only; never retry a send or clear an unknown by guess."""
+    """Read device and Bambuddy evidence only; never retry a send or clear an unknown by guess."""
     path = _operation_path(opid)
     with core.lock('workbench-start'):
         op = core.read_json(path)
@@ -101,25 +131,40 @@ def reconcile_operation(opid, owner):
         if op.get('state') not in {'unknown', 'submitted', 'observed'}:
             return _public(op)
         jd = core.job_path(op['project_id'], op['job_id'])
+        job = core.read_json(jd / 'job.json', {})
+        queue_route = model_queue.is_queue_mapping(job.get('mapping', {}))
         if (jd / 'dispatch.json').exists():
             try:
                 observed = bambuddy.reconcile(op['project_id'], op['job_id'])
-                op['observation'] = {k: observed.get(k) for k in ('matching_task', 'fresh', 'device_state')}
-                if observed.get('matching_task') and observed.get('fresh'):
-                    op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
+                if queue_route:
+                    _observe_queue(op, observed)
                 else:
-                    op['message'] = '尚未匹配到这次任务，保留原记录；不会重复发送'
+                    op['observation'] = _queue_observation(observed)
+                    if observed.get('matching_task') and observed.get('fresh'):
+                        op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
+                    else:
+                        op['message'] = '尚未匹配到这次任务，保留原记录；不会重复发送'
             except Exception:
-                op['message'] = '暂时无法核对设备，保留原记录；不会重复发送'
+                op['message'] = '暂时无法核对队列或设备，保留原记录；不会重复发送'
         op['updated_at'] = core.now()
         core.write_json(path, op)
         return _public(op)
 
-def start(pid, jid, *, owner, check_token, plate_clear, request_id, launch=None):
-    if plate_clear is not True:
-        raise core.WorkflowError('请先确认本次打印板已清洁并空置')
+def start(pid, jid, *, owner, check_token, plate_clear=None, request_id, launch=None,
+          manual_start=None, asap=False, require_previous_success=None):
     if not re.fullmatch(r'[a-zA-Z0-9_-]{20,100}', check_token or '') or not re.fullmatch(r'[a-fA-F0-9-]{32,36}', request_id or ''):
         raise core.WorkflowError('确认信息无效，请重新核验')
+    try:
+        jd = core.job_path(pid, jid)
+        job = core.read_json(jd / 'job.json', {})
+    except core.WorkflowError:
+        job = {}
+    queue_route = model_queue.is_queue_mapping(job.get('mapping', {}))
+    if not queue_route and plate_clear is not True:
+        raise core.WorkflowError('请先确认本次打印板已清洁并空置')
+    scheduling = model_queue.submission_policy(
+        job, manual_start=manual_start, asap=asap,
+        require_previous_success=require_previous_success) if queue_route else None
     token_path = _base() / 'checks' / (hashlib.sha256(check_token.encode()).hexdigest() + '.json')
     with core.lock('workbench-start'):
         for file in (_base() / 'operations').glob('*.json'):
@@ -128,6 +173,9 @@ def start(pid, jid, *, owner, check_token, plate_clear, request_id, launch=None)
                 if (op['project_id'], op['job_id']) != (pid, jid):
                     raise core.WorkflowError('此确认已绑定另一任务')
                 return _public(op)
+            same_job = (op.get('project_id'), op.get('job_id')) == (pid, jid)
+            if queue_route and not same_job:
+                continue
             if op.get('state') not in TERMINAL or op.get('state') == 'unknown':
                 raise core.WorkflowError('已有发送正在处理或结果不明，请先核对结果，不能重复发送')
         ticket = core.read_json(token_path)
@@ -140,7 +188,11 @@ def start(pid, jid, *, owner, check_token, plate_clear, request_id, launch=None)
         op = {'id': secrets.token_hex(16), 'project_id': pid, 'job_id': jid, 'owner': owner,
               'request_id': request_id, 'created_at': core.now(), 'confirmed_at': core.now(),
               'fingerprint': ticket['fingerprint'], 'state': 'checking', 'executed': False,
-              'message': '正在再次核验设备与耗材，尚未发送'}
+              'message': '正在再次核验队列与文件，尚未发送'}
+        if queue_route:
+            op.update(queue_route=True, scheduling=scheduling,
+                      manual_start=scheduling['manual_start'], asap=scheduling['asap'],
+                      require_previous_success=scheduling['require_previous_success'])
         core.write_json(_operation_path(op['id']), op)
     try:
         (launch or _launch)(op)
@@ -160,19 +212,31 @@ def _run(op):
         if not result['ready'] or result['fingerprint'] != op['fingerprint']:
             op.update(state='blocked', message='设备、材料、文件或发送能力已变化，请重新核验；未发送', checks=result['checks'])
             return
-        if not 0 <= _stamp_age(op['confirmed_at']) <= TTL:
+        queue_route = result.get('transport', {}).get('kind') == 'bambuddy_queue'
+        if not queue_route and not 0 <= _stamp_age(op['confirmed_at']) <= TTL:
             op.update(state='blocked', message='清板确认已过期，请重新核验；未发送')
             return
-        event = confirmation.record(pid, jid, {'print_authorized': True, 'plate_clear': True},
-            '打印板已清洁并空置，确认打印此配件', 'PrintLab 工作台 / 操作 ' + op['id'], confirmed_at=op['confirmed_at'])
-        core.approve(pid, jid, confirmation_event_id=event['id'])
-        op.update(state='dispatching', message='正在通过已绑定通道发送；尚未确认设备已开始')
+        if queue_route:
+            event = confirmation.record(pid, jid, {'print_authorized': True},
+                '确认打印此配件并提交 Bambuddy 模型队列',
+                'PrintLab 工作台 / 操作 ' + op['id'], confirmed_at=op['confirmed_at'])
+        else:
+            event = confirmation.record(pid, jid, {'print_authorized': True, 'plate_clear': True},
+                '打印板已清洁并空置，确认打印此配件', 'PrintLab 工作台 / 操作 ' + op['id'],
+                confirmed_at=op['confirmed_at'])
+        force_kwargs = {}
+        if queue_route:
+            job = core.read_json(core.job_path(pid, jid) / 'job.json', {})
+            force_kwargs['force_color_match'] = job.get('force_color_match')
+        core.approve(pid, jid, confirmation_event_id=event['id'], **force_kwargs)
+        op.update(state='dispatching', message='正在提交 Bambuddy 模型队列；尚未确认队列状态')
         core.write_json(path, op)
         from . import studio_bridge
         try:
-            if result['transport'].get('kind') == 'bambuddy_queue':
+            if queue_route:
                 from . import queue_sender
-                result = queue_sender.dispatch(pid, jid)
+                result = queue_sender.dispatch(pid, jid, manual_start=op.get('manual_start'),
+                    asap=op.get('asap', False), require_previous_success=op.get('require_previous_success'))
             elif result['transport'].get('kind') == 'bambu_native':
                 from . import native_sender
                 result = native_sender.dispatch(pid, jid)
@@ -183,16 +247,29 @@ def _run(op):
             return
         if result.get('command_sent') is not True:
             raise core.WorkflowError('发送执行器未证实已发起发送')
-        op.update(state='submitted', executed=result.get('executed', False), message='发送操作已结束，等待设备读回', result=result)
-        observed = bambuddy.reconcile(pid, jid)
-        op['observation'] = {k: observed.get(k) for k in ('matching_task', 'fresh', 'device_state')}
-        if observed.get('matching_task') and observed.get('fresh'):
-            op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
-        # Dispatch receipts alone never prove physical extrusion.
-        if op['state'] != 'observed':
-            op['message'] = '已发起发送，尚未匹配到设备任务；不会重复发送'
+        if queue_route:
+            op.update(state='submitted', executed=False, result=result,
+                      message='已加入 Bambuddy 队列；正在读回队列项')
+            core.write_json(path, op)
+            try:
+                observed = bambuddy.reconcile(pid, jid)
+                _observe_queue(op, observed)
+            except Exception:
+                op['message'] = '已加入 Bambuddy 队列，但暂时无法读回状态；不会重复发送'
+        else:
+            op.update(state='submitted', executed=result.get('executed', False), message='发送操作已结束，等待设备读回', result=result)
+            observed = bambuddy.reconcile(pid, jid)
+            op['observation'] = {k: observed.get(k) for k in ('matching_task', 'fresh', 'device_state')}
+            if observed.get('matching_task') and observed.get('fresh'):
+                op.update(state='observed', message='设备已读回匹配任务；首层与实物仍需检查')
+            if op['state'] != 'observed':
+                op['message'] = '已发起发送，尚未匹配到设备任务；不会重复发送'
     except Exception:
-        dispatched = op.get('state') in {'dispatching', 'submitted', 'observed'} or (core.job_path(pid, jid) / 'dispatch.json').exists()
+        try:
+            dispatched_file = (core.job_path(pid, jid) / 'dispatch.json').exists()
+        except core.WorkflowError:
+            dispatched_file = False
+        dispatched = op.get('state') in {'dispatching', 'submitted', 'observed'} or dispatched_file
         op.update(state='unknown' if dispatched else 'blocked', executed=False,
             message='发送结果需要核对，不会自动重发' if dispatched else '核验或准备未通过，未发送；请查看任务记录')
     finally:

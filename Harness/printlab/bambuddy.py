@@ -406,6 +406,8 @@ def validate_native_filaments(status, mapping):
 
 
 def preflight(p, jd, job, approval, client, *, native=False, official=False):
+    if job.get("mapping", {}).get("transport") == "bambuddy_queue":
+        raise core.WorkflowError("Model-targeted queue jobs use model_queue.preflight, not pinned preflight")
     if job.get("trial_only") or core.print_configuration_issues(job):
         raise core.WorkflowError("Trial slice cannot be submitted; configure the printer, route and physical plate then re-slice")
     if job.get("state") != "approved":
@@ -455,117 +457,24 @@ def preflight(p, jd, job, approval, client, *, native=False, official=False):
     return status
 
 
-def _staged_result(pid, jid, jd, job, receipt, client):
-    try:
-        result = reconcile(pid, jid, client=client)
-    except core.WorkflowError:
-        raise
-    except Exception as exc:
-        stamp = core.now()
-        prior = job.get("reconciliation", {})
-        job["reconciliation"] = {"state": "unavailable", "checked_at": stamp,
-                                 "last_success_at": prior.get("last_success_at"),
-                                 "error_type": type(exc).__name__,
-                                 "message": "任务已在队列暂存并等待手动启动；再次读回失败，不会自动启动。"}
-        job["updated_at"] = stamp
-        core.write_json(jd / "job.json", job)
-        result = {"job": job, "queue_state": "pending", "device_state": None, "connected": None,
-                  "matching_task": False, "fresh": False, "telemetry_age_seconds": None}
-    result.update(stage_only=True, manual_start_required=True, staged=True)
-    return result
-
-
-def submit(pid, jid, execute=False, client_factory=None, stage_only=False):
+def submit(pid, jid, execute=False, client_factory=None, stage_only=False, *,
+           manual_start=None, asap=False, require_previous_success=None):
     mapping = core.read_json(core.job_path(pid, jid) / "job.json").get("mapping", {})
     transport = mapping.get("transport")
-    if stage_only and transport in {"bambu_studio", "bambu_native"}:
-        raise core.WorkflowError("Stage-only manual-start mode requires the Bambuddy queue route")
-    if transport == "bambu_studio":
-        from . import official
-        return official.submit(pid, jid, execute, client_factory)
-    if transport == "bambu_native":
+    if transport == "bambuddy_queue":
+        from . import model_queue
+        return model_queue.submit(pid, jid, execute=execute, client_factory=client_factory,
+                                  stage_only=stage_only, manual_start=manual_start, asap=asap,
+                                  require_previous_success=require_previous_success)
+    if transport in {"bambu_studio", "bambu_native"}:
+        if stage_only or manual_start is not None or asap or require_previous_success is not None:
+            raise core.WorkflowError("Queue scheduling options require mapping.transport=bambuddy_queue")
+        if transport == "bambu_studio":
+            from . import official
+            return official.submit(pid, jid, execute, client_factory)
         from . import native
         return native.submit(pid, jid, execute, client_factory)
-    factory = client_factory or Client
-    with core.lock("printer"):
-        p, jd = core.project_path(pid), core.job_path(pid, jid)
-        job = core.read_json(jd / "job.json")
-        approval = core.read_json(jd / "approval.json")
-        client = factory(write=execute)
-        try:
-            status = copy.deepcopy(preflight(p, jd, job, approval, client))
-            from . import recovery
-            recovery.before_submit(jd, job, approval, client)
-            if not execute:
-                result = {"ready": True, "executed": False, "job_id": jid, "device": status.get("state")}
-                if stage_only:
-                    result.update(stage_only=True, manual_start_required=True)
-                return result
-            receipt = {"id": str(uuid.uuid4()), "job_id": jid, "created_at": core.now(), "state": "uploading", "fingerprint": approval["fingerprint"]}
-            if stage_only:
-                receipt.update(stage_only=True, manual_start_required=True)
-            core.write_json(jd / "dispatch.json", receipt)  # durable before the first write
-            job.update(state="dispatching", updated_at=core.now())
-            core.write_json(jd / "job.json", job)
-            try:
-                with core.safe_path(jd, job["artifact"]).open("rb") as f:
-                    uploaded = client.post("library/files", files={"file": (jid + ".gcode.3mf", f, "application/octet-stream")})
-                receipt.update(state="uploaded", library_file_id=uploaded["id"])
-                core.write_json(jd / "dispatch.json", receipt)
-                item = client.post("queue/", json={"printer_id": job["printer_id"], "library_file_id": uploaded["id"], "manual_start": True, "quantity": 1, "plate_id": job["plate"], "ams_mapping": job["mapping"]["ams_mapping"], "use_ams": True, "skip_filament_check": False, "gcode_injection": False, "confirm_outcome": True})
-                receipt.update(state="staged", queue_id=item["id"])
-                core.write_json(jd / "dispatch.json", receipt)
-                staged = client.get(f"queue/{item['id']}")
-                expected = {"id": item["id"], "library_file_id": uploaded["id"], "archive_id": None,
-                    "printer_id": job["printer_id"], "plate_id": job["plate"],
-                    "manual_start": True, "status": "pending", "use_ams": True,
-                    "ams_mapping": job["mapping"]["ams_mapping"],
-                    "skip_filament_check": False, "gcode_injection": False, "confirm_outcome": True}
-                # Check the actual file and plate as well as the target and feeding mode.
-                # Missing fields fail closed; the pinned upstream response includes these.
-                if any(type(staged.get(key)) is not type(value) or staged.get(key) != value
-                       for key, value in expected.items()):
-                    raise core.WorkflowError("Staged queue readback differs from approved task")
-                queue = client.get("queue/")
-                if any(q.get("id") != item["id"] and q.get("status") in {"pending", "printing"} for q in queue):
-                    raise core.WorkflowError("Another task entered the queue while staging")
-                verify_machine_identity(client, job)
-                current_status = client.get(f"printers/{job['printer_id']}/status")
-                validate_ready(current_status, job["mapping"], printer_model=job.get('sliced_printer_model'))
-                validate_slice_route(jd, job, current_status)
-                from . import color_binding
-                color_binding.require_loaded(p, job, current_status, client)
-                original_trays, current_trays = reported_trays(status), reported_trays(current_status)
-                identity_fields = ('tray_type', 'tray_color', 'tray_sub_brands', 'tray_info_idx', 'tray_id_name')
-                if any(original_trays[slot].get(field) != current_trays[slot].get(field)
-                       for slot in job["mapping"]["ams_mapping"] for field in identity_fields):
-                    raise core.WorkflowError("Loaded filament identity changed while staging; reconcile the queue before proceeding")
-                if core.job_fingerprint(p, jd, job) != approval["fingerprint"]:
-                    raise core.WorkflowError("Approved files changed while staging")
-                if stage_only:
-                    stamp = core.now()
-                    receipt.update(state=STAGED_MANUAL_START, staged_at=stamp, updated_at=stamp)
-                    core.write_json(jd / "dispatch.json", receipt)
-                    job.update(state=STAGED_MANUAL_START, queue_id=item["id"], updated_at=stamp)
-                    core.write_json(jd / "job.json", job)
-                    return _staged_result(pid, jid, jd, job, receipt, client)
-                receipt.update(state="start_requested", start_requested_at=core.now())
-                core.write_json(jd / "dispatch.json", receipt)
-                client.post(f"queue/{item['id']}/start")
-                receipt.update(state="submitted", updated_at=core.now())
-                job.update(state="submitted", queue_id=item["id"], updated_at=core.now())
-                core.write_json(jd / "dispatch.json", receipt)
-                core.write_json(jd / "job.json", job)
-                # Acknowledgment is not physical execution. Re-read the queue and machine.
-                return reconcile(pid, jid, client=client)
-            except Exception as exc:
-                receipt.update(state="unknown", error_type=type(exc).__name__, updated_at=core.now())
-                job.update(state="dispatch_unknown", updated_at=core.now())
-                core.write_json(jd / "dispatch.json", receipt)
-                core.write_json(jd / "job.json", job)
-                raise core.WorkflowError("Dispatch outcome requires reconciliation; no retry was sent. Inspect dispatch.json and Bambuddy queue.") from exc
-        finally:
-            client.close()
+    raise core.WorkflowError("Unsupported print transport; re-slice with a supported route before approval")
 
 
 def _reconcile_external_archive(pid, jid, jd, job, client=None):
@@ -633,6 +542,11 @@ def _reconcile_external_archive(pid, jid, jd, job, client=None):
 def reconcile(pid, jid, client=None):
     jd = core.job_path(pid, jid)
     receipt = core.read_json(jd / "dispatch.json", {})
+    job = core.read_json(jd / "job.json", {})
+    if ((job.get("mapping") or {}).get("transport") == "bambuddy_queue"
+            or receipt.get("transport") == "bambuddy_queue"):
+        from . import model_queue
+        return model_queue.reconcile(pid, jid, client)
     if receipt.get('transport') == 'bambu_studio':
         from . import official
         return official.reconcile(pid, jid, client)

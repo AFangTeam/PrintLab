@@ -1,7 +1,8 @@
 import datetime as dt
 import pytest
 from printlab import core,bambuddy,native
-from test_workflow import workspace,SimulatedBambuddy
+from test_workflow import workspace
+from bambuddy_fixtures import InMemoryDevice
 
 
 def test_cancelled_failed_state_never_bypasses_upstream_gate_or_uploads(workspace):
@@ -10,7 +11,7 @@ def test_cancelled_failed_state_never_bypasses_upstream_gate_or_uploads(workspac
     job['mapping'].update(transport='bambu_native',material='PLA Basic',color='FFFFFFFF')
     core.write_json(jd/'job.json',job)
     core.approve('P001','Jtest','确认打印',True)
-    class CancelledDevice(SimulatedBambuddy):
+    class CancelledDevice(InMemoryDevice):
         def get(self,path):
             result=super().get(path)
             if path.startswith('printers/'):
@@ -22,26 +23,27 @@ def test_cancelled_failed_state_never_bypasses_upstream_gate_or_uploads(workspac
     assert device.writes==[] and not (jd/'dispatch.json').exists()
 
 
-def test_x2d_missing_external_storage_never_uploads_via_ftps(workspace):
-    p,jd=workspace
-    card=core.read_json(core.ROOT/'Library/Devices/X2D/device.json');card['model']='X2D'
-    core.write_json(core.ROOT/'Library/Devices/X2D/device.json',card)
+def test_removed_pinned_queue_route_never_uploads(workspace):
+    _,jd=workspace
     core.approve('P001','Jtest','确认打印',True)
-    device=SimulatedBambuddy()
-    with pytest.raises(core.WorkflowError,match='external storage'):
+    device=InMemoryDevice()
+    with pytest.raises(core.WorkflowError,match='Unsupported print transport'):
         bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:device)
     assert device.writes==[] and not (jd/'dispatch.json').exists()
 
 
 def test_revoked_or_future_approval_cannot_dispatch(workspace):
     _,jd=workspace
+    job=core.read_json(jd/'job.json')
+    job['mapping'].update(transport='bambu_native',material='PLA Basic',color='FFFFFFFF')
+    core.write_json(jd/'job.json',job)
     approval=core.approve('P001','Jtest','确认打印',True)
     core.write_json(jd/'approval.json',{**approval,'revoked':True})
     with pytest.raises(core.WorkflowError,match='approval'):
-        bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:SimulatedBambuddy())
+        bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:InMemoryDevice())
     core.write_json(jd/'approval.json',{**approval,'approved_at':(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=20)).isoformat()})
     with pytest.raises(core.WorkflowError,match='confirmation'):
-        bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:SimulatedBambuddy())
+        bambuddy.submit('P001','Jtest',True,client_factory=lambda **kwargs:InMemoryDevice())
     assert not (jd/'dispatch.json').exists()
 
 

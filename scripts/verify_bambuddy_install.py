@@ -10,11 +10,11 @@ import tempfile
 import time
 
 import httpx
-from printlab import bambuddy, core, native, material_intake
+from printlab import bambuddy, core, model_queue, native, material_intake
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = 'v1.2.5.7'
-COMMIT = '188df76f8a7342542c0876dac68990ea2a8c8313'
+VERSION = 'v1.4.1'
+COMMIT = '6b98150bfa2b15467fea70db25c3fdbb0df03a6c'
 
 
 @contextmanager
@@ -104,6 +104,15 @@ def probe(source, python, root, output, log):
                     data = client.get(path)
                     rows = data if isinstance(data, list) else data['items']
                     assert rows == [], path
+                version = model_queue.check_compatible(client)
+                loaded = client.get('printers/available-filaments?model=A1')
+                assert isinstance(loaded, list)
+                advisory_probe = model_queue.advisory(
+                    model_queue.validate_requirements([{
+                        'slot_id': 1, 'type': 'PLA', 'color': '#FFFFFFFF',
+                        'tray_info_idx': 'GFA00', 'used_grams': 1.0, 'support': False,
+                    }]), client, 'A1')
+                assert advisory_probe['summary'].startswith('0/1 requirements matched')
             finally:
                 client.close()
             assert bambuddy.inventory()['state'] == 'online'
@@ -122,15 +131,25 @@ def probe(source, python, root, output, log):
             assert registered['spool']['actual_remaining_weight'] is None
             assert registered['spool']['quantity_basis'] == 'unknown'
             assert len(bambuddy.inventory()['items']) == 1
+            inventory_client = bambuddy.Client()
+            try:
+                stock = inventory_client.get('printers/inventory-filaments')
+                assert isinstance(stock, dict)
+            finally:
+                inventory_client.close()
             response = http.delete('/api/v1/api-keys/'+str(inventory_credential['id']))
             response.raise_for_status()
             response = http.delete('/api/v1/api-keys/'+str(credential['id']))
             response.raise_for_status()
             return {'ok': True, 'os': sys.platform, 'version': VERSION, 'commit': COMMIT,
-                      'read_routes': paths, 'independent_service': True,
-                      'credential_created_and_revoked': True, 'printer_contacted': False,
+                      'read_routes': paths, 'model_queue_bambuddy_version': version,
+                      'model_queue_advisory_routes': [
+                          'printers/available-filaments?model=A1', 'printers/inventory-filaments'],
+                      'independent_service': True, 'credential_created_and_revoked': True,
+                      'printer_contacted': False,
                       'material_intake_created_read_back_and_replayed': True,
-                      'frontend_installed': False, 'scope': 'Official source backend and real PrintLab HTTP client'}
+                      'frontend_installed': False,
+                      'scope': 'Official source backend and real PrintLab HTTP client'}
     finally:
         core.ROOT = previous_root
         native._terminate_group(process)
