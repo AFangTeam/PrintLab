@@ -313,3 +313,51 @@ def test_completed_sources_ignore_stale_errors():
     run = dict(id=2, archive_id=1, status='completed', failure_reason='old', error_message='old')
     assert history.normalize(a, None, [])['failure_reason'] is None
     assert history.normalize(a, run, [])['failure_reason'] is None
+
+
+def test_failure_reason_cleaning_and_fallback_edges():
+    a = dict(archive(), status='failed', failure_reason='  archive\n  reason  ')
+    assert history.normalize(a, None, [])['failure_reason'] == 'archive reason'
+    a['failure_reason'] = ['not', 'text']
+    run = dict(id=45, archive_id=1, status='failed', failure_reason=['not', 'text'],
+               error_message='run fallback')
+    assert history.normalize(a, run, [])['failure_reason'] == 'run fallback'
+    a['failure_reason'] = 'archive fallback'
+    assert history.normalize(a, dict(run, error_message='   '), [])['failure_reason'] == 'archive fallback'
+    archived = dict(archive(2), status='archived', failure_reason='archived reason')
+    assert history.normalize(archived, None, [])['failure_reason'] == 'archived reason'
+    long_reason = 'x' * 1500
+    long_archive = dict(archive(3), status='failed', failure_reason=long_reason)
+    assert len(history.normalize(long_archive, None, [])['failure_reason']) == 1024
+
+
+def test_queue_errors_keep_existing_reason_and_reject_invalid_links():
+    rows = history.combine([], [dict(id=2, archive_id=1, status='failed', failure_reason='recorded'),
+                                dict(id=3, archive_id=1, status='failed')], [])
+    client = Mock()
+    client.get.return_value = [
+        dict(id=7, print_log_id=2, error_message='queue should not overwrite'),
+        dict(id=8, print_log_id=3, log_id=4, error_message='conflicting log ids'),
+        dict(id=9, print_log_id=True, error_message='invalid log id'),
+        dict(id=10, archive_id=0, error_message='invalid archive id'),
+    ]
+    history.add_queue_errors(client, rows, 1)
+    assert {r['id']: r['failure_reason'] for r in rows} == {
+        'run-2': 'recorded',
+        'run-3': None,
+    }
+
+
+def test_history_view_attaches_unique_queue_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, 'ROOT', tmp_path)
+    core.write_json(tmp_path / 'Runtime/config.json', {'printer_id': 1})
+    client = Mock()
+    client.get.side_effect = [
+        [dict(archive(44), status='archived', started_at=None)],
+        [],
+        [dict(id=49, archive_id=44, printer_id=1,
+              error_message='File sliced for a 0.4mm nozzle, but the printer has 0.6mm installed.')],
+    ]
+    data = history.view(force=True, client_factory=lambda: client)
+    assert data['items'][0]['failure_reason'] == (
+        'File sliced for a 0.4mm nozzle, but the printer has 0.6mm installed.')
